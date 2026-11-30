@@ -1,0 +1,1631 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#175239">
+<title>Stock count: office</title>
+<link rel="manifest" href="admin.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script>
+/* ======================================================================
+   SETTINGS: use exactly the same five values as in index.html.
+   ====================================================================== */
+const CONFIG = {
+  tenantId: '5e432375-73fd-4654-bca3-6614c1442769',
+  clientId: '4b7c3587-e524-459d-be07-dee44c298463',
+  siteHost: 'tyndalevetscouk.sharepoint.com',   // e.g. contosovets.sharepoint.com
+  sitePath: '/sites/StockTakes',              // the stock takes site address after the host
+  officeContact: 'Abbi'                 // shown to vets, e.g. 'Sarah in the office'
+};
+const ADMIN_VERSION = '1.0';
+</script>
+<style>
+:root{
+  --ground:#EBF0EA; --surface:#FFFFFF; --ink:#18241D; --muted:#56665D; --line:#CDD7CE;
+  --field:#175239; --field-ink:#FFFFFF; --field-soft:#DCEBE1;
+  --straw:#9A6400; --straw-edge:#D9A21E; --straw-soft:#FBEFC9;
+  --danger:#A33A2B; --focus:#1E6FD9;
+  color-scheme:light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ground:#101613; --surface:#18201C; --ink:#E3EAE5; --muted:#9BAAA1; --line:#2A3730;
+    --field:#86C29F; --field-ink:#0C1810; --field-soft:#1C3125;
+    --straw:#F2C35A; --straw-edge:#D9A21E; --straw-soft:#372B10;
+    --danger:#EE8A78; --focus:#7DB3FF;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#101613; --surface:#18201C; --ink:#E3EAE5; --muted:#9BAAA1; --line:#2A3730;
+  --field:#86C29F; --field-ink:#0C1810; --field-soft:#1C3125;
+  --straw:#F2C35A; --straw-edge:#D9A21E; --straw-soft:#372B10;
+  --danger:#EE8A78; --focus:#7DB3FF;
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 64px)}
+body{
+  margin:0; background:var(--ground); color:var(--ink);
+  font-family:"Atkinson Hyperlegible", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  font-size:17px; line-height:1.45; -webkit-text-size-adjust:100%;
+}
+body::before{content:""; position:fixed; inset:0 0 auto; height:env(safe-area-inset-top,0px); z-index:10; background:var(--field)}
+button,input,select{font:inherit; color:inherit}
+:focus-visible{outline:3px solid var(--focus); outline-offset:2px}
+a{color:var(--field)}
+
+.bar{
+  position:sticky; top:env(safe-area-inset-top,0px); z-index:5;
+  background:var(--field); color:var(--field-ink);
+  display:flex; align-items:center; gap:12px; padding:12px 16px;
+}
+.bar a{color:inherit; text-decoration:none; font-weight:700; font-size:18px}
+.bar .who{margin-left:auto; font-size:14px; opacity:.85}
+
+main{max-width:760px; margin:0 auto; padding:20px 16px 40px}
+main.wide{max-width:1320px}
+main.wide th{white-space:normal; vertical-align:bottom}
+main.wide th,main.wide td{padding:10px 9px}
+h1{font-size:28px; line-height:1.15; margin:4px 0 6px; letter-spacing:-.01em}
+h2{font-size:18px; margin:28px 0 10px}
+p{margin:0 0 12px}
+.muted{color:var(--muted)}
+.small{font-size:14px}
+.back{display:inline-block; margin-bottom:6px; font-size:15px; text-decoration:none; font-weight:700}
+
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-height:48px; padding:10px 18px; border-radius:10px; border:2px solid var(--field);
+  background:var(--field); color:var(--field-ink); font-weight:700; cursor:pointer; text-decoration:none;
+}
+.btn.quiet{background:transparent; color:var(--field)}
+.btn.danger{background:transparent; border-color:transparent; color:var(--danger); padding-left:0; padding-right:0}
+.btn[disabled]{opacity:.45; cursor:not-allowed}
+.actions{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:16px 0}
+
+.note{background:var(--surface); border-left:4px solid var(--field); padding:12px 14px; border-radius:0 8px 8px 0; margin:14px 0}
+.note.warn{border-left-color:var(--straw-edge)}
+
+/* Home */
+.list{list-style:none; margin:0; padding:0; display:grid; gap:8px}
+.card{
+  display:grid; grid-template-columns:1fr auto; gap:2px 12px; align-items:center;
+  background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px 16px;
+  text-decoration:none; color:inherit;
+}
+.card .vet{font-weight:700; font-size:19px}
+.card .sub{grid-column:1; color:var(--muted); font-size:14px}
+.card .go{grid-row:1 / span 2; grid-column:2; font-weight:700; color:var(--field); font-size:15px}
+.card .chg{color:var(--straw); font-weight:700}
+.empty{background:var(--surface); border:2px dashed var(--line); border-radius:12px; padding:18px; color:var(--muted)}
+
+/* Form */
+label.f{display:block; font-weight:700; margin:16px 0 6px}
+input.t, select.t{
+  width:100%; min-height:48px; padding:10px 12px; border-radius:10px;
+  border:2px solid var(--line); background:var(--surface);
+}
+input.t:focus{border-color:var(--field)}
+.grid3{display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.check{display:flex; gap:10px; align-items:center; margin:14px 0; min-height:44px}
+.check input{width:22px; height:22px; accent-color:var(--field)}
+.scroll{overflow-x:auto; background:var(--surface); border:1px solid var(--line); border-radius:10px}
+table{border-collapse:collapse; width:100%; font-size:15px}
+th,td{text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top}
+th{font-size:14px; color:var(--muted); font-weight:700; white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td.num,th.num{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
+
+/* Count */
+.progress{margin:14px 0 6px}
+.progress .track{height:10px; background:var(--line); border-radius:6px; overflow:hidden}
+.progress .fill{height:100%; background:var(--field); width:0; transition:width .25s}
+.progress .lbl{display:flex; justify-content:space-between; gap:12px; font-size:15px; margin-top:6px}
+.progress .lbl .chg{color:var(--straw); font-weight:700}
+.tools{display:flex; flex-wrap:wrap; gap:10px; margin:14px 0}
+.tools input.t{flex:1 1 220px}
+.seg{display:flex; border:2px solid var(--field); border-radius:10px; overflow:hidden}
+.seg button{border:0; background:transparent; color:var(--field); font-weight:700; padding:0 14px; min-height:44px; cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--field); color:var(--field-ink)}
+
+.rows{list-style:none; margin:0; padding:0; display:grid; gap:6px}
+.row{
+  background:var(--surface); border:1px solid var(--line); border-left:6px solid var(--line);
+  border-radius:10px; padding:12px 12px 12px 14px;
+  display:grid; grid-template-columns:1fr auto; gap:8px 12px; align-items:center;
+}
+.row[data-state="ok"]{border-left-color:var(--field)}
+.row[data-state="diff"]{border-left-color:var(--straw-edge); background:linear-gradient(var(--straw-soft),var(--straw-soft)) left/100% 100% no-repeat}
+.row .name{font-weight:700; font-size:18px; line-height:1.25}
+.row .meta{color:var(--muted); font-size:15px; display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:2px}
+.row .meta strong{color:var(--ink); font-size:17px}
+.row .badge{font-weight:700; color:var(--straw); font-size:15px}
+.row .lot{display:flex; flex-wrap:wrap; gap:2px 16px; font-size:16px; margin-top:3px}
+.row .lot b{font-weight:700}
+.row .lot .lbl{color:var(--muted)}
+.figs{display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin:16px 0}
+.fig{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px 16px}
+.fig .v{font-size:34px; font-weight:700; line-height:1.1; font-variant-numeric:tabular-nums}
+.fig .k{font-size:15px; color:var(--muted); margin-top:4px}
+.fig.loss .v{color:var(--danger)}
+.fig.gain .v{color:var(--field)}
+dl.kv{display:grid; grid-template-columns:auto auto; justify-content:start; gap:6px 24px; margin:0; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px 16px}
+dl.kv dt{color:var(--muted)} dl.kv dd{margin:0; font-weight:700; font-variant-numeric:tabular-nums; text-align:right}
+td.loss{color:var(--danger); font-weight:700}
+.row .exp.soon,.row .exp.gone{font-weight:700}
+.row[data-exp]{color:#fff; border-color:transparent}
+.row[data-exp="gone"]{background:#0A0A0A; border-color:#3A3A3A}
+.row[data-exp="soon"]{background:#C0261C}
+.row[data-exp][data-state="todo"]{border-left-color:rgba(255,255,255,.35)}
+.row[data-exp] .meta,.row[data-exp] .lot .lbl{color:rgba(255,255,255,.82)}
+.row[data-exp] .meta strong,.row[data-exp] .badge,.row[data-exp] .linkish{color:#fff}
+.row[data-exp] .step,.row[data-exp] input.qty,.row[data-exp] input.notein{background:#fff; color:#111; border-color:#fff}
+.row[data-exp] input.qty::placeholder{color:#666}
+.row[data-exp] .match{background:#fff; color:#2C5A43; border-color:#fff}
+.row[data-exp][data-state="ok"] .match{background:#2C5A43; color:#fff; border-color:#fff}
+.row[data-exp] .unit{color:rgba(255,255,255,.82)}
+tr.exp-gone td{background:#0A0A0A; color:#fff}
+tr.exp-soon td{background:#C0261C; color:#fff}
+tr.exp-gone td .muted,tr.exp-soon td .muted,tr.exp-gone td.loss,tr.exp-soon td.loss{color:inherit}
+.unit{font-size:14px; color:var(--muted); min-width:2.5em}
+details.cols{margin:12px 0; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:10px 14px}
+details.cols summary{cursor:pointer; font-weight:700; min-height:32px}
+.locs{list-style:none; padding:0; margin:0; display:grid; gap:6px}
+.locs label{display:flex; gap:12px; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:10px 14px; min-height:48px}
+.locs input{width:22px; height:22px; accent-color:var(--field)}
+.row .ctl{display:flex; align-items:center; gap:6px}
+.step,.match{
+  min-width:46px; min-height:46px; border-radius:10px; border:2px solid var(--line);
+  background:var(--surface); font-size:22px; font-weight:700; cursor:pointer; line-height:1;
+}
+.match{border-color:var(--field); color:var(--field); font-size:15px; padding:0 12px}
+.row[data-state="ok"] .match{background:var(--field); color:var(--field-ink)}
+input.qty{
+  width:72px; min-height:46px; text-align:center; font-size:20px; font-weight:700;
+  border:2px solid var(--line); border-radius:10px; background:var(--surface); font-variant-numeric:tabular-nums;
+}
+input.qty::placeholder{color:var(--muted); font-weight:400}
+input.qty:focus{border-color:var(--field)}
+.row .extra{grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+.linkish{background:none; border:0; padding:6px 0; color:var(--field); font-weight:700; cursor:pointer; font-size:15px}
+.linkish.danger{color:var(--danger)}
+input.notein{flex:1 1 200px; min-height:40px; padding:6px 10px; border-radius:8px; border:2px solid var(--line); background:var(--surface)}
+.row[data-locked] .step,.row[data-locked] .match,.row[data-locked] input{pointer-events:none; opacity:.7}
+
+.addbox{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:14px; margin-top:18px}
+.addbox .grid{display:grid; grid-template-columns:1fr 96px auto; gap:8px; align-items:end}
+@media (max-width:520px){
+  .row{grid-template-columns:1fr}
+  .row .ctl{justify-content:flex-start}
+  .addbox .grid{grid-template-columns:1fr 90px}
+  .addbox .grid .btn{grid-column:1 / -1}
+}
+
+.foot{
+  position:sticky; bottom:0; z-index:4; margin:20px -16px -40px; padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));
+  background:var(--surface); border-top:1px solid var(--line);
+  display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+}
+.foot .save{font-size:14px; color:var(--muted); margin-right:auto}
+.foot .save.bad{color:var(--danger); font-weight:700}
+
+.toast{
+  position:fixed; left:50%; bottom:calc(20px + env(safe-area-inset-bottom,0px)); transform:translateX(-50%);
+  background:var(--ink); color:var(--ground); padding:12px 18px; border-radius:10px; z-index:20;
+  max-width:calc(100% - 32px); font-weight:700; display:none;
+}
+.toast.on{display:block}
+dialog{border:0; border-radius:14px; padding:22px; max-width:420px; width:calc(100% - 32px); background:var(--surface); color:var(--ink)}
+dialog::backdrop{background:rgba(10,20,15,.5)}
+dialog h3{margin:0 0 8px; font-size:20px}
+.why{display:inline-block; font-size:13px; font-weight:700; padding:2px 8px; border-radius:6px; white-space:nowrap; border:1px solid currentColor}
+.why.missing{color:var(--danger)}
+.why.batch{color:var(--straw)}
+.why.nottrans,.why.neg{color:var(--focus)}
+tr.exp-gone .why,tr.exp-soon .why{color:#fff}
+.flags{display:grid; gap:8px; margin:12px 0}
+.flag{background:var(--surface); border:1px solid var(--line); border-left:6px solid var(--line); border-radius:10px; padding:12px 14px}
+.flag.missing{border-left-color:var(--danger)}
+.flag.batch{border-left-color:var(--straw-edge)}
+.flag.nottrans{border-left-color:var(--focus)}
+.flag strong{display:block; font-size:17px}
+.flag .small{margin-top:2px}
+.cmp{font-size:13px; font-weight:700; margin-top:4px}
+.cmp.good{color:var(--field)} .cmp.bad{color:var(--danger)}
+.picker{margin-top:8px}
+.picker .hits{display:grid; gap:4px; margin-top:6px}
+.picker .hit{text-align:left; min-height:44px; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:var(--surface); cursor:pointer; font-weight:700}
+.picker .chosen{font-weight:700}
+.locs li{display:grid; gap:4px}
+.addbox .grid4{display:grid; grid-template-columns:2fr 1fr 1fr 80px auto; gap:8px; align-items:end}
+@media (max-width:620px){ .addbox .grid4{grid-template-columns:1fr 1fr} .addbox .grid4 .wide{grid-column:1 / -1} .addbox .grid4 .btn{grid-column:1 / -1} }
+tr.team td{font-style:italic; background:var(--field-soft)}
+@media (prefers-reduced-motion: reduce){ .progress .fill{transition:none} }
+
+.bar .inst{margin-left:auto; background:#fff; color:#175239; border:0; border-radius:8px; padding:6px 12px; font-weight:700; cursor:pointer}
+.bar .who{background:none; border:0; color:#fff; cursor:pointer; font-size:14px; padding:6px 0}
+.bar .inst + .who{margin-left:14px}
+.bar .who:only-of-type{margin-left:auto}
+.locs li{display:grid; gap:4px}
+.picker{margin-top:6px; max-width:420px}
+</style>
+</head>
+<body>
+<header class="bar"><a href="#home">Stock count: office</a><button class="inst" id="installBtn" type="button" hidden>Install on this computer</button><button class="who" id="who" type="button" hidden></button></header>
+<main id="app"><p class="muted">Loading…</p></main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog id="dlg"><h3 id="dlgT"></h3><p id="dlgB"></p><div class="actions"><button class="btn" id="dlgOk"></button><button class="btn quiet" id="dlgNo"></button></div></dialog>
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clone = o => JSON.parse(JSON.stringify(o));
+function h(tag, props, ...kids){
+  const n = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)){
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k === 'text') n.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+    else if (k.includes('-') || k === 'for' || k === 'list' || k === 'inputmode') n.setAttribute(k, v === true ? '' : v);
+    else if (k in n) n[k] = v;
+    else n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat(Infinity)){
+    if (k == null || k === false) continue;
+    n.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return n;
+}
+
+const round = n => Math.round(n * 1000) / 1000;
+const fmt = n => (n == null || isNaN(n)) ? '' : String(round(n));
+const sign = d => d > 0 ? '+' + fmt(d) : d < 0 ? '−' + fmt(-d) : '0';
+function num(v){
+  if (typeof v === 'number') return isFinite(v) ? v : null;
+  const s = String(v ?? '').replace(/,/g, '').trim();
+  if (!s) return null;
+  const n = parseFloat(s);
+  return isFinite(n) ? n : null;
+}
+function parseCSV(text){
+  text = String(text).replace(/^\uFEFF/, '');
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++){
+    const ch = text[i];
+    if (q){ if (ch === '"'){ if (text[i + 1] === '"'){ f += '"'; i++; } else q = false; } else f += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ','){ row.push(f); f = ''; }
+    else if (ch === '\n' || ch === '\r'){ if (ch === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += ch;
+  }
+  if (f !== '' || row.length){ row.push(f); rows.push(row); }
+  return rows;
+}
+const qcsv = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+const cleanName = v => String(v ?? '').replace(/\*+/g, ' ').replace(/\s+/g, ' ').trim();
+function expiryOf(str){
+  const m = String(str || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (!m) return null;
+  const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
+  const dt = new Date(y, +m[2] - 1, +m[1], 23, 59);
+  const now = Date.now();
+  return {label: str, gone: dt.getTime() < now, soon: dt.getTime() < now + 60 * 864e5};
+}
+const gbp = v => v == null || isNaN(v) ? '–' : (v < 0 ? '−' : '') + '£' + Math.abs(v).toLocaleString('en-GB', {minimumFractionDigits:2, maximumFractionDigits:2});
+const pct = v => v == null || isNaN(v) ? '–' : (Math.round(v * 1000) / 10).toLocaleString('en-GB') + '%';
+const priceIdx = new Map();
+function listPrice(it){
+  if (!S.prices || it.x || !it.c) return null;
+  const c = it.c.trim();
+  return S.prices.get(c + '|' + (it.u || '').trim().toLowerCase()) ?? S.prices.get(c) ?? null;
+}
+function parsePriceList(rows){
+  let hi = rows.findIndex(r => r.some(x => String(x).trim().toLowerCase() === 'code') && r.some(x => String(x).trim().toLowerCase() === 'net'));
+  if (hi < 0) return null;
+  const head = rows[hi].map(x => String(x).trim().toLowerCase());
+  const ic = head.indexOf('code'), inet = head.indexOf('net'), ibi = head.indexOf('isboughtinqty'), iq = head.indexOf('bi / si quantity'), iu = head.indexOf('quantityunit');
+  const keys = [], vals = [], have = new Set(), fallback = [], codes = new Set();
+  const add = (k, v) => { if (!have.has(k)){ have.add(k); keys.push(k); vals.push(v); } };
+  for (const r of rows.slice(hi + 1)){
+    const code = String(r[ic] ?? '').trim(); const net = num(r[inet]);
+    if (!code || net == null) continue;
+    codes.add(code);
+    const bought = ibi >= 0 && /true/i.test(String(r[ibi]));
+    if (!bought){ add(code + '|' + (iu >= 0 ? String(r[iu] ?? '').trim().toLowerCase() : ''), net); add(code, net); }
+    else { const q = iq >= 0 ? num(r[iq]) : null; if (q > 0) fallback.push([code, Math.round(net / q * 10000) / 10000]); }
+  }
+  for (const [c, v] of fallback) add(c, v);
+  return keys.length ? {keys, vals, products:codes.size} : null;
+}
+
+function priceOf(it, d){
+  const lp = listPrice(it); if (lp != null) return lp;
+  if (it.p != null) return it.p;
+  if (it.x || it.r == null || !d.sheet || d.sheet.rows[it.r] == null) return null;
+  let ix = priceIdx.get(d.sheet.header);
+  if (!ix){
+    const head = parseCSV(d.sheet.header)[0].map(x => x.trim().toLowerCase());
+    ix = {p:['netbuyingprice', 'netnet', 'listprice'].map(n => head.indexOf(n)).find(i => i >= 0) ?? -1, q:head.indexOf('quantity in whole unit')};
+    priceIdx.set(d.sheet.header, ix);
+  }
+  if (ix.p < 0) return null;
+  const row = parseCSV(d.sheet.rows[it.r])[0];
+  const pr = num(row[ix.p]); const wq = ix.q >= 0 ? num(row[ix.q]) : 1;
+  return pr == null ? null : pr / (wq > 0 ? wq : 1);
+}
+const unitOf = it => (it.u && !/^n\/?a$/i.test(it.u)) ? it.u : '';
+const stepOf = it => (/^ml$/i.test(it.u || '') && it.wq > 1) ? Math.max(1, round(it.wq / 10)) : 1;
+const wholeNote = (it, v) => (it.w && it.wq > 1 && v != null) ? `(${fmt(round(v / it.wq * 100) / 100)} ${it.w.toLowerCase()}${round(v / it.wq) === 1 ? '' : 's'})` : '';
+const day = iso => { try { return new Date(iso).toLocaleDateString('en-GB', {day:'numeric', month:'short'}); } catch { return ''; } };
+const dayTime = iso => { try { return new Date(iso).toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}); } catch { return ''; } };
+let toastT;
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 3500); }
+function ask(title, body, ok, no){
+  const d = $('#dlg');
+  $('#dlgT').textContent = title; $('#dlgB').textContent = body;
+  $('#dlgOk').textContent = ok; $('#dlgNo').textContent = no || 'Cancel';
+  return new Promise(res => {
+    const done = v => { d.close(); $('#dlgOk').onclick = $('#dlgNo').onclick = null; d.oncancel = null; res(v); };
+    $('#dlgOk').onclick = () => done(true);
+    $('#dlgNo').onclick = () => done(false);
+    d.oncancel = e => { e.preventDefault(); done(false); };
+    try { d.showModal(); } catch { res(window.confirm(title + '\n\n' + body)); }
+  });
+}
+
+const isChange = it => it.x ? (it.q || 0) > 0 : (it.q != null && round(it.q) !== round(it.e));
+const stateOf = it => it.x ? ((it.q || 0) > 0 ? 'diff' : 'todo') : it.q == null ? 'todo' : isChange(it) ? 'diff' : 'ok';
+const adj = it => it.x ? (it.q || 0) : (it.q - it.e);
+function stats(doc){
+  let listed = 0, checked = 0, changes = 0, entered = 0;
+  for (const it of (doc.items || [])){
+    if (!it.x){ listed++; if (it.q != null) checked++; }
+    if (isChange(it)){ changes++; if (it.k) entered++; }
+  }
+  return {listed, checked, changes, entered};
+}
+
+const BLANKCOLS = () => ({c:-1, n:-1, e:-1, b:-1, d:-1, u:-1, l:-1, w:-1, wq:-1, p:-1});
+const NEW = { vet:'', fileName:'', rows:null, header:0, cols:BLANKCOLS(), vetit:false, skipZero:false, skipLocs:new Set(), assign:new Map(), error:'', busy:false };
+
+const RX = {
+  c: /\b(code|sku|ref|plu|product\s*id|item\s*id|id)\b/i,
+  n: /(desc|name|product|item|drug|stock\s*item)/i,
+  e: /(qty|quant|on\s*hand|stock\s*level|level|balance|units|in\s*stock|stock|count|available)/i,
+  b: /(batch|lot)/i,
+  d: /expir/i,
+  l: /location/i,
+  p: /(net\s*buying|cost|price)/i
+};
+function guessColumns(){
+  const rows = NEW.rows; let best = 0, bestScore = -1;
+  for (let i = 0; i < Math.min(15, rows.length); i++){
+    const cells = rows[i].map(c => String(c));
+    const sc = ['c', 'n', 'e'].reduce((s, k) => s + (cells.some(x => RX[k].test(x) && num(x) == null) ? 1 : 0), 0);
+    if (sc > bestScore){ bestScore = sc; best = i; }
+  }
+  NEW.header = bestScore > 0 ? best : 0;
+  const head = (rows[NEW.header] || []).map(c => String(c).trim());
+  const hx = name => head.findIndex(x => x.toLowerCase() === name.toLowerCase());
+  NEW.vetit = hx('ProductDescription') >= 0 && hx('Stock Level (Sold In Unit)') >= 0;
+  if (NEW.vetit){
+    NEW.cols = {n:hx('ProductDescription'), e:hx('Stock Level (Sold In Unit)'), c:hx('ProductCode'), b:hx('BatchNumber'), d:hx('ExpiryDate'),
+      u:hx('Sold In Qty Unit'), l:hx('LocationName'), w:hx('Whole Unit'), wq:hx('Quantity in Whole Unit'),
+      p:[hx('NetBuyingPrice'), hx('NetNet'), hx('ListPrice')].find(i => i >= 0) ?? -1};
+    return;
+  }
+  const body = rows.slice(NEW.header + 1, NEW.header + 40);
+  const numericShare = j => body.length ? body.filter(r => num(r[j]) != null).length / body.length : 0;
+  const pick = (k, exclude) => {
+    const cand = head.map((x, j) => j).filter(j => RX[k].test(head[j]) && !exclude.includes(j) && !(k === 'e' && /(actual|value|price|cost)/i.test(head[j])));
+    if (k === 'e') cand.sort((a, b) => numericShare(b) - numericShare(a));
+    if (k === 'n') cand.sort((a, b) => numericShare(a) - numericShare(b));
+    return cand.length ? cand[0] : -1;
+  };
+  const c = pick('c', []), n = pick('n', [c]), e = pick('e', [c, n]);
+  NEW.cols = {...BLANKCOLS(), c, n, e, b:pick('b', [c, n, e]), d:pick('d', [c, n, e]), l:pick('l', [c, n, e]), p:pick('p', [c, n, e])};
+}
+function buildGroups(){
+  const {n, e, l} = NEW.cols;
+  if (n < 0 || e < 0 || !NEW.rows) return [];
+  const map = new Map();
+  for (const r of NEW.rows.slice(NEW.header + 1)){
+    const name = cleanName(r[n]); if (!name) continue;
+    const exp = num(r[e]); if (exp == null) continue;
+    if (NEW.skipZero && exp === 0) continue;
+    const loc = l >= 0 ? String(r[l] ?? '').trim() : '';
+    if (!map.has(loc)) map.set(loc, {loc, items:[], rows:[]});
+    const g = map.get(loc);
+    const col = k => NEW.cols[k] >= 0 ? String(r[NEW.cols[k]] ?? '').trim() : '';
+    const it = {c:col('c'), n:name, e:exp, q:null, t:'', r:g.rows.length};
+    for (const k of ['b', 'd', 'u', 'w']){ const v = col(k); if (v) it[k] = v; }
+    const wq = num(col('wq')); if (wq != null) it.wq = wq;
+    const pr = num(col('p')); if (pr != null) it.p = Math.round(pr / (NEW.vetit && wq > 0 ? wq : 1) * 10000) / 10000;
+    g.items.push(it);
+    g.rows.push(r.map(qcsv).join(','));
+  }
+  return [...map.values()];
+}
+const chosenGroups = () => { const g = buildGroups(); return g.length > 1 ? g.filter(x => !NEW.skipLocs.has(x.loc)) : g; };
+
+function expClass(it){
+  const x = expiryOf(it.d);
+  return !x ? '' : x.gone ? 'exp-gone' : x.soon ? 'exp-soon' : '';
+}
+function expRow(it){
+  const x = expiryOf(it.d);
+  if (!x) return it.d ? h('span', null, h('span', {class:'lbl', text:'Expiry '}), h('b', {text:it.d})) : null;
+  return h('span', {class:'exp' + (x.gone ? ' gone' : x.soon ? ' soon' : '')}, h('span', {class:'lbl', text: x.gone ? 'Expired ' : 'Expiry '}), h('b', {text:x.label}));
+}
+
+async function downloadCSV(d, changes){
+  const esc = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const lines = [['Product', 'Batch', 'Expiry', 'Code', 'Unit', 'VetIT qty', 'In car', 'Adjustment', 'Value (£)', 'Not on VetIT list', 'Note'].join(',')];
+  for (const {it} of changes){ const pr = priceOf(it, d);
+    lines.push([it.n, it.b, it.d, it.c, unitOf(it), it.x ? '' : fmt(it.e), fmt(it.q), (adj(it) > 0 ? '+' : '') + fmt(adj(it)), pr == null || it.x ? '' : (adj(it) * pr).toFixed(2), it.x ? 'Yes' : '', it.t].map(esc).join(',')); }
+  const name = `${(d.vet || 'count').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-')}-stock-changes-${(d.submittedAt || d.createdAt || '').slice(0, 10)}.csv`;
+  try { await S.downloads.save({filename:name, data:lines.join('\r\n')}); }
+  catch (e){ if (e && e.code !== 'declined') toast('The download isn’t available here.'); }
+}
+
+
+const WHY = {
+  missing:['missing', 'Missing: not charged?'],
+  batch:['batch', 'Wrong batch'],
+  nottrans:['nottrans', 'Not transferred in?'],
+  neg:['neg', 'Sold before transfer']
+};
+function whyChip(cat){ if (!cat || !WHY[cat]) return ''; return h('span', {class:'why ' + WHY[cat][0], text:WHY[cat][1]}); }
+function analyse(d){
+  const items = d.items || [];
+  const groups = new Map();
+  items.forEach((it, i) => { const k = (it.c || it.n || '').trim().toLowerCase(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); });
+  const A = {cat:[], missingV:0, missingLines:0, batchProducts:[], batchV:0, notTransV:0, notTransLines:0, negLines:0};
+  for (const idxs of groups.values()){
+    let short = 0, over = 0;
+    const dif = idxs.map(i => { const it = items[i]; const q = it.x ? (it.q || 0) : (it.q == null ? it.e : it.q); const e = it.x ? 0 : it.e; return round(q - e); });
+    dif.forEach(v => { if (v < 0) short += -v; else if (v > 0) over += v; });
+    const swap = round(Math.min(short, over));
+    const base = items[idxs.find(i => !items[i].x) ?? idxs[0]];
+    const pr = priceOf(base, d);
+    idxs.forEach((i, j) => {
+      const it = items[i], v = dif[j];
+      if (!it.x && it.e < 0) A.negLines++;
+      if (v < 0) A.cat[i] = over > 0 ? 'batch' : 'missing';
+      else if (v > 0) A.cat[i] = short > 0 ? 'batch' : (!it.x && it.e < 0 ? 'neg' : 'nottrans');
+    });
+    if (swap > 0) A.batchProducts.push({name:base.n, qty:swap, unit:unitOf(base), v: pr == null ? null : swap * pr,
+      lines: idxs.filter(i => A.cat[i] === 'batch').map(i => items[i])});
+    if (pr != null){ A.missingV += (short - swap) * pr; A.notTransV += (over - swap) * pr; if (swap) A.batchV += swap * pr; }
+  }
+  A.cat.forEach(c => { if (c === 'missing') A.missingLines++; if (c === 'nottrans' || c === 'neg') A.notTransLines++; });
+  return A;
+}
+function findingsBlock(d, forVet){
+  const R = countReport(d), A = R.A;
+  const B = S.bench && S.bench.avg && S.bench.n ? S.bench.avg : null;
+  const cmp = (mine, team, lowerBetter, f) => {
+    if (!B || team == null || mine == null) return null;
+    const better = lowerBetter ? mine < team : mine > team;
+    if (Math.abs(mine - team) < 1e-9) return h('div', {class:'cmp', text:'Same as team average'});
+    return h('div', {class:'cmp ' + (better ? 'good' : 'bad'), text:`Team average ${f(team)}`});
+  };
+  const wrap = h('div');
+  wrap.append(h('div', {class:'figs'},
+    h('div', {class:'fig'}, h('div', {class:'v', text:pct(R.accuracy)}), h('div', {class:'k', text:'Lines correct'}), cmp(R.accuracy, B && B.accuracy, false, pct)),
+    h('div', {class:'fig ' + (R.missingV > 0 ? 'loss' : '')}, h('div', {class:'v', text:gbp(R.missingV)}), h('div', {class:'k', text:'Missing: likely not charged'}), cmp(R.missingPct, B && B.missingPct, true, v => pct(v) + ' of stock')),
+    h('div', {class:'fig'}, h('div', {class:'v', text:String(A.batchProducts.length)}), h('div', {class:'k', text:'Products with wrong batch'}), cmp(A.batchProducts.length, B && B.batchProducts, true, v => String(Math.round(v * 10) / 10))),
+    h('div', {class:'fig'}, h('div', {class:'v', text:String(A.notTransLines)}), h('div', {class:'k', text:'Lines not transferred in'}), cmp(A.notTransLines, B && B.notTransLines, true, v => String(Math.round(v * 10) / 10)))));
+  const fl = h('div', {class:'flags'});
+  if (A.missingLines) fl.append(h('div', {class:'flag missing'}, h('strong', {text:`${gbp(A.missingV)} missing across ${A.missingLines} ${A.missingLines === 1 ? 'line' : 'lines'}`}),
+    h('div', {class:'small muted', text: forVet ? 'Stock VetIT expected in your car that wasn’t there. Usually something used on farm but not charged.' : 'Stock VetIT expected in the car that wasn’t there, with no surplus of the same product. The usual cause is product used but not charged.'})));
+  if (A.batchProducts.length) fl.append(h('div', {class:'flag batch'}, h('strong', {text:`Wrong batch sold on ${A.batchProducts.length} ${A.batchProducts.length === 1 ? 'product' : 'products'}`}),
+    h('div', {class:'small muted', text:'The total was right but the batches were swapped, so the wrong batch was recorded when it was sold: ' +
+      A.batchProducts.map(b => `${b.name} (${fmt(b.qty)} ${b.unit})`.replace(' )', ')')).join(', ') + '.'})));
+  if (A.notTransLines) fl.append(h('div', {class:'flag nottrans'}, h('strong', {text:`${A.notTransLines} ${A.notTransLines === 1 ? 'line' : 'lines'} not transferred in${A.negLines ? `, ${A.negLines} already negative on VetIT` : ''}`}),
+    h('div', {class:'small muted', text:'More in the car than VetIT knew about, or stock sold from the car before it was transferred in. Book stock from the office as a transfer before using it.'})));
+  if (fl.childNodes.length) wrap.append(fl);
+  if (B) wrap.append(h('p', {class:'small muted', text:`Team averages from ${S.bench.n} ${S.bench.n === 1 ? 'vet' : 'vets'}’ latest counts. Other vets’ individual figures are never shown.`}));
+  return wrap;
+}
+function countReport(d){
+  const R = {car:d.vet || 'Unnamed', notListed:0, lines:0, ok:0, err:0, assumed:0, vetitV:0, countV:0, short:0, surplus:0, extras:0, unpriced:0, losses:[], expired:[], expiredV:0};
+  for (const it of d.items || []){
+    if (it.x){ R.extras++; continue; }
+    R.lines++; if (it.a) R.assumed++;
+    const q = it.q == null ? it.e : it.q;
+    const diff = round(q - it.e);
+    diff === 0 ? R.ok++ : R.err++;
+    const pr = priceOf(it, d);
+    const x = expiryOf(it.d);
+    if (x && x.gone && q > 0){ const v = pr == null ? null : q * pr; R.expired.push({it, car:R.car, q, v}); if (v) R.expiredV += v; }
+    if (S.prices && listPrice(it) == null) R.notListed++;
+    if (pr == null){ if (diff) R.unpriced++; continue; }
+    R.vetitV += it.e * pr; R.countV += q * pr;
+    const v = diff * pr;
+    if (v < 0){ R.short += -v; R.losses.push({it, car:R.car, diff, v:-v}); } else R.surplus += v;
+  }
+  R.A = analyse(d);
+  R.missingV = R.A.missingV; R.notTransV = R.A.notTransV; R.batchV = R.A.batchV;
+  R.missingLines = R.A.missingLines; R.notTransLines = R.A.notTransLines; R.negLines = R.A.negLines; R.batchCount = R.A.batchProducts.length;
+  R.missingPct = R.vetitV > 0 ? R.missingV / R.vetitV : null;
+  return finish(R);
+}
+function finish(R){
+  R.net = R.surplus - R.short;
+  R.accuracy = R.lines ? R.ok / R.lines : null;
+  R.errorRate = R.lines ? R.err / R.lines : null;
+  R.valueAccuracy = R.vetitV > 0 ? Math.max(0, 1 - (R.short + R.surplus) / R.vetitV) : null;
+  return R;
+}
+function combine(list){
+  const T = {missingV:0, notTransV:0, batchV:0, missingLines:0, notTransLines:0, negLines:0, batchCount:0, notListed:0, lines:0, ok:0, err:0, assumed:0, vetitV:0, countV:0, short:0, surplus:0, extras:0, unpriced:0, losses:[], expired:[], expiredV:0};
+  for (const R of list){
+    for (const k of ['missingV', 'notTransV', 'batchV', 'missingLines', 'notTransLines', 'negLines', 'batchCount', 'notListed', 'lines', 'ok', 'err', 'assumed', 'vetitV', 'countV', 'short', 'surplus', 'extras', 'unpriced', 'expiredV']) T[k] += R[k];
+    T.losses.push(...R.losses); T.expired.push(...R.expired);
+  }
+  T.losses.sort((a, b) => b.v - a.v);
+  T.expired.sort((a, b) => (b.v || 0) - (a.v || 0));
+  return finish(T);
+}
+
+const RP = { sel:null };
+function viewReport(app){
+  if (!S.office){ location.replace('#home'); return; }
+  const done = [...S.counts.entries()].map(([id, d]) => ({id, d})).filter(x => x.d.status !== 'open')
+    .sort((a, b) => String(b.d.submittedAt).localeCompare(String(a.d.submittedAt)));
+  app.append(h('a', {class:'back', href:'#home', text:'‹ All counts'}), h('h1', {text:'Stock take report'}));
+  app.append(priceBox());
+  if (!done.length){ app.append(h('div', {class:'empty', text:'The report fills in once vets send their counts.'})); return; }
+  if (!RP.sel){
+    const latest = Date.parse(done[0].d.submittedAt) || Date.now();
+    RP.sel = new Set(done.filter(x => latest - (Date.parse(x.d.submittedAt) || 0) < 45 * 864e5).map(x => x.id));
+  }
+  const chosen = done.filter(x => RP.sel.has(x.id));
+  const open = [...S.counts.values()].filter(c => c.status === 'open').length;
+  const reports = chosen.map(x => Object.assign(countReport(x.d), {vn:vetOf(x.d)}));
+  const T = combine(reports);
+  const dates = chosen.map(x => x.d.submittedAt).filter(Boolean).sort();
+  app.append(h('p', {class:'muted', text: chosen.length
+    ? `${chosen.length} ${chosen.length === 1 ? 'car' : 'cars'}, counted ${day(dates[0])}${dates.length > 1 && day(dates[0]) !== day(dates[dates.length - 1]) ? ' to ' + day(dates[dates.length - 1]) : ''}.${open ? ` ${open} ${open === 1 ? 'count is' : 'counts are'} still with vets and not included.` : ''}`
+    : 'Choose the counts to include below.'}));
+
+  if (chosen.length){
+    app.append(h('div', {class:'figs'},
+      h('div', {class:'fig'}, h('div', {class:'v', text:pct(T.accuracy)}), h('div', {class:'k', text:'Stock accuracy (lines correct)'})),
+      h('div', {class:'fig'}, h('div', {class:'v', text:pct(T.errorRate)}), h('div', {class:'k', text:`Errors (${T.err} of ${T.lines} lines)`})),
+      h('div', {class:'fig loss'}, h('div', {class:'v', text:gbp(T.missingV)}), h('div', {class:'k', text:'Missing: likely not charged'})),
+      h('div', {class:'fig'}, h('div', {class:'v', text:String(T.batchCount)}), h('div', {class:'k', text:'Products with wrong batch'})),
+      h('div', {class:'fig'}, h('div', {class:'v', text:String(T.notTransLines)}), h('div', {class:'k', text:`Lines not transferred in (${gbp(T.notTransV)})`})),
+      h('div', {class:'fig ' + (T.net < 0 ? 'loss' : 'gain')}, h('div', {class:'v', text:gbp(T.net)}), h('div', {class:'k', text:'Net after surpluses'}))));
+    app.append(h('dl', {class:'kv'},
+      h('dt', {text:'Stock value on VetIT (Net)'}), h('dd', {text:gbp(T.vetitV)}),
+      h('dt', {text:'Stock value counted'}), h('dd', {text:gbp(T.countV)}),
+      h('dt', {text:'Surpluses found'}), h('dd', {text:gbp(T.surplus)}),
+      h('dt', {text:'Value accuracy'}), h('dd', {text:pct(T.valueAccuracy)}),
+      h('dt', {text:'Expired stock still in cars'}), h('dd', {text:`${gbp(T.expiredV)} (${T.expired.length} ${T.expired.length === 1 ? 'batch' : 'batches'})`}),
+      h('dt', {text:'Items found not on VetIT'}), h('dd', {text:String(T.extras)})));
+    const notes = [];
+    if (T.assumed) notes.push(`${T.assumed} lines were sent as matching without being checked one by one, so they count as correct.`);
+    if (T.notListed) notes.push(`${T.notListed} lines weren’t in the price list, so they’re valued at the price in their VetIT export.`);
+    if (T.unpriced) notes.push(`${T.unpriced} wrong lines have no price in the export, so they’re left out of the £ figures.`);
+    if (notes.length) app.append(h('p', {class:'small muted', style:'margin-top:10px', text:notes.join(' ')}));
+
+    app.append(h('h2', {text:'By car'}), h('div', {class:'scroll'}, h('table', null,
+      h('thead', null, h('tr', null, ['Car', 'Lines', 'Accuracy', 'Errors', 'Missing', 'Wrong batch', 'Not transferred', 'Lost', 'Surplus', 'Net', 'Expired'].map((t, i) => h('th', {class: i ? 'num' : null, text:t})))),
+      h('tbody', null, reports.slice().sort((a, b) => b.missingV - a.missingV).map(R => h('tr', null,
+        h('td', null, h('strong', {text:R.car}), R.vn ? h('div', {class:'small'}, h('a', {href:'#vet-' + slug(R.vn), text:R.vn})) : null),
+        h('td', {class:'num', text:String(R.lines)}),
+        h('td', {class:'num', text:pct(R.accuracy)}),
+        h('td', {class:'num', text:`${R.err} (${pct(R.errorRate)})`}),
+        h('td', {class:'num' + (R.missingV ? ' loss' : ''), text:gbp(R.missingV)}),
+        h('td', {class:'num', text:String(R.batchCount)}),
+        h('td', {class:'num', text:String(R.notTransLines)}),
+        h('td', {class:'num' + (R.short ? ' loss' : ''), text:gbp(R.short)}),
+        h('td', {class:'num', text:gbp(R.surplus)}),
+        h('td', {class:'num' + (R.net < 0 ? ' loss' : ''), text:gbp(R.net)}),
+        h('td', {class:'num', text:gbp(R.expiredV)})))))));
+
+    if (T.losses.length) app.append(h('h2', {text:'Biggest losses'}), h('div', {class:'scroll'}, h('table', null,
+      h('thead', null, h('tr', null, ['Product', 'Batch', 'Expiry', 'Car', 'Missing', 'Value'].map((t, i) => h('th', {class: i > 3 ? 'num' : null, text:t})))),
+      h('tbody', null, T.losses.slice(0, 15).map(L => h('tr', {class:expClass(L.it) || null},
+        h('td', null, h('strong', {text:L.it.n})), h('td', {text:L.it.b || ''}), h('td', {text:L.it.d || ''}), h('td', {text:L.car}),
+        h('td', {class:'num', text:`${fmt(-L.diff)} ${unitOf(L.it)}`.trim()}), h('td', {class:'num loss', text:gbp(-L.v)})))))));
+
+    if (T.expired.length) app.append(h('h2', {text:'Expired stock still in cars'}), h('div', {class:'scroll'}, h('table', null,
+      h('thead', null, h('tr', null, ['Product', 'Batch', 'Expiry', 'Car', 'Qty', 'Value'].map((t, i) => h('th', {class: i > 3 ? 'num' : null, text:t})))),
+      h('tbody', null, T.expired.map(X => h('tr', {class:expClass(X.it) || null},
+        h('td', null, h('strong', {text:X.it.n})), h('td', {text:X.it.b || ''}), h('td', {text:X.it.d || ''}), h('td', {text:X.car}),
+        h('td', {class:'num', text:`${fmt(X.q)} ${unitOf(X.it)}`.trim()}), h('td', {class:'num', text:gbp(X.v)})))))));
+
+    if (S.downloads) app.append(h('div', {class:'actions'}, h('button', {class:'btn quiet', type:'button', text:'Download report (CSV)', onclick: () => downloadReport(T, reports)})));
+  }
+
+  app.append(h('h2', {text:'Counts included'}), h('ul', {class:'locs'}, done.map(x => h('li', null, h('label', null,
+    h('input', {type:'checkbox', checked:RP.sel.has(x.id), onchange: e => { e.target.checked ? RP.sel.add(x.id) : RP.sel.delete(x.id); render(true); }}),
+    h('span', null, h('strong', {text:x.d.vet || 'Unnamed'}), ' ', h('span', {class:'muted small', text:`${vetOf(x.d) ? vetOf(x.d) + ', ' : ''}sent ${day(x.d.submittedAt)}`})))))));
+}
+
+function viewResults(app, key){
+  const names = [...new Set([...rosterList().map(r => r.name), ...[...S.counts.values()].map(vetOf).filter(Boolean)])];
+  const name = names.find(n => slug(n) === key);
+  if (!name){ location.replace('#home'); return; }
+  app.append(h('a', {class:'back', href:'#home', text:'‹ All counts'}), h('h1', {text:`${name}’s results`}));
+  const list = finished(name);
+  if (!list.length){ app.append(h('div', {class:'empty', text:'Results appear here once a count has come back.'})); return; }
+  if (S.downloads) app.append(h('div', {class:'actions'}, h('button', {class:'btn quiet', type:'button', text:`Download results for ${name} (Excel)`, onclick: e => downloadResults(name, e.currentTarget)}),
+    h('span', {class:'small muted', text:'Their own figures with the team average, to send to them. Each new count workbook also includes this tab.'})));
+  const latest = list[0];
+  app.append(h('h2', {text:`Latest count: ${latest.d.vet || ''}, ${day(latest.d.submittedAt)}`}), findingsBlock(latest.d, false));
+  const B = S.bench && S.bench.avg && S.bench.n ? S.bench.avg : null;
+  const rows = list.map(x => ({x, R:countReport(x.d)}));
+  app.append(h('h2', {text:'Every count'}), h('div', {class:'scroll'}, h('table', null,
+    h('thead', null, h('tr', null, ['Date', 'Lines correct', 'Missing', 'Missing % of stock', 'Wrong batch', 'Not transferred', 'Expired stock'].map((t, i) => h('th', {class: i ? 'num' : null, text:t})))),
+    h('tbody', null,
+      B ? h('tr', {class:'team'}, h('td', {text:'Team average'}), h('td', {class:'num', text:pct(B.accuracy)}), h('td', {class:'num', text:gbp(B.missingV)}),
+        h('td', {class:'num', text:pct(B.missingPct)}), h('td', {class:'num', text:fmt(Math.round(B.batchProducts * 10) / 10)}),
+        h('td', {class:'num', text:fmt(Math.round(B.notTransLines * 10) / 10)}), h('td', {class:'num', text:gbp(B.expiredV)})) : null,
+      rows.map(({x, R}) => h('tr', null,
+        h('td', null, h('a', {href:'#review-' + x.id, text:day(x.d.submittedAt)}), h('div', {class:'small muted', text:x.d.vet || ''})),
+        h('td', {class:'num', text:pct(R.accuracy)}),
+        h('td', {class:'num' + (R.missingV ? ' loss' : ''), text:gbp(R.missingV)}),
+        h('td', {class:'num', text:pct(R.missingPct)}),
+        h('td', {class:'num', text:String(R.batchCount)}),
+        h('td', {class:'num', text:String(R.notTransLines)}),
+        h('td', {class:'num', text:gbp(R.expiredV)})))))));
+}
+
+/* ---------- Excel workbooks for vets ---------- */
+const XL = {
+  ink:'FF18241D', field:'FF2C5A43', yellow:'FFFFF3B8', black:'FF0A0A0A', red:'FFC0261C', amber:'FFF2C35A', grey:'FFEEF2EC', line:'FFCDD7CE', white:'FFFFFFFF'
+};
+function xlDate(str){
+  const m = String(str || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (!m) return null;
+  const y = +m[3] < 100 ? 2000 + +m[3] : +m[3];
+  return new Date(Date.UTC(y, +m[2] - 1, +m[1]));
+}
+function unitFmt(u){ return u ? `General" ${String(u).replace(/"/g, '')}"` : 'General'; }
+async function buildWorkbook(ExcelJS, c, opts){
+  opts = opts || {};
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Car stock count';
+  wb.created = new Date();
+  const vet = c.vn || 'Vet';
+  if (!opts.resultsOnly){
+  const now = opts.now || Date.now();
+  const listed = c.items.map((it, i) => ({it, i})).filter(x => !x.it.x);
+  listed.sort((a, b) => a.it.n.localeCompare(b.it.n) || ((xlDate(a.it.d) || 0) - (xlDate(b.it.d) || 0)));
+  const ws = wb.addWorksheet('Count', {views:[{state:'frozen', ySplit:3, zoomScale:100, showGridLines:false}]});
+  ws.columns = [{width:21}, {width:11}, {width:9}, {width:6}, {width:18}, {width:4, hidden:true}];
+  const last = 3 + listed.length;
+  ws.mergeCells('A1:E1');
+  ws.getCell('A1').value = `${c.vet || 'Car'}: ${listed.length} lines`;
+  ws.getCell('A1').font = {size:15, bold:true, color:{argb:XL.field}};
+  ws.getRow(1).height = 24;
+  ws.mergeCells('A2:C2');
+  ws.getCell('A2').value = 'Type in yellow ONLY if different. Blank = matches.';
+  ws.getCell('A2').font = {size:11, bold:true, color:{argb:XL.ink}};
+  ws.getCell('A2').fill = {type:'pattern', pattern:'solid', fgColor:{argb:XL.yellow}};
+  ws.getCell('A2').alignment = {wrapText:true, vertical:'middle'};
+  ws.mergeCells('D2:E2');
+  ws.getCell('D2').value = {formula:`COUNT(C4:C${Math.max(4, last)})&" changed"`};
+  ws.getCell('D2').font = {size:11, bold:true, color:{argb:XL.field}};
+  ws.getCell('D2').alignment = {horizontal:'right', vertical:'middle'};
+  ws.getRow(2).height = 32;
+  const head = ['Product / batch / expiry', 'VetIT', 'In car', 'Diff', 'Note', 'Ref'];
+  head.forEach((t, k) => {
+    const cell = ws.getRow(3).getCell(k + 1);
+    cell.value = t;
+    cell.font = {bold:true, color:{argb:XL.white}, size:11};
+    cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:XL.field}};
+    cell.alignment = {vertical:'middle', horizontal: k >= 1 && k <= 3 ? 'center' : 'left', wrapText:true};
+  });
+  ws.getRow(3).height = 22;
+  let r = 4;
+  const itemsSheet = [];
+  for (const {it, i} of listed){
+    const pr = typeof priceOf === 'function' ? priceOf(it, c) : (it.p ?? null);
+    itemsSheet.push([i, r, it.n, it.b || '', it.d || '', it.e, unitOfX(it), it.c || '', it.w || '', it.wq ?? '', pr == null ? '' : Math.round(pr * 10000) / 10000]);
+    const row = ws.getRow(r);
+    const exp = xlDate(it.d);
+    const t = exp ? exp.getTime() : null;
+    const gone = t != null && t + 864e5 < now, soon = !gone && t != null && t < now + 60 * 864e5;
+    const fg = gone || soon ? XL.white : XL.ink, sub = gone || soon ? XL.white : 'FF56665D';
+    const expTxt = it.d ? (gone ? `EXPIRED ${it.d}` : soon ? `Expires soon ${it.d}` : `Exp ${it.d}`) : '';
+    const runs = [{text:it.n, font:{bold:true, size:12, color:{argb:fg}}}];
+    if (it.b) runs.push({text:`\nBatch ${it.b}`, font:{size:11, color:{argb:sub}}});
+    if (expTxt) runs.push({text:`\n${expTxt}`, font:{size:11, bold: gone || soon, color:{argb:sub}}});
+    row.getCell(1).value = {richText:runs};
+    row.getCell(2).value = it.e;
+    row.getCell(2).numFmt = unitFmt(unitOfX(it));
+    row.getCell(3).numFmt = unitFmt(unitOfX(it));
+    row.getCell(4).value = {formula:`IF(C${r}="","",C${r}-B${r})`};
+    row.getCell(4).numFmt = '+General;-General;0';
+    row.getCell(6).value = i;
+    const nameLines = Math.max(1, Math.ceil(it.n.length / 20));
+    row.height = Math.max(30, (nameLines + (it.b ? 1 : 0) + (expTxt ? 1 : 0)) * 15 + 6);
+    for (let k = 1; k <= 5; k++){
+      const cell = row.getCell(k);
+      cell.alignment = {vertical:'middle', wrapText: k === 1 || k === 5, horizontal: k >= 2 && k <= 4 ? 'center' : 'left'};
+      cell.border = {bottom:{style:'thin', color:{argb:XL.line}}};
+      if ((gone || soon) && k <= 2){
+        cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb: gone ? XL.black : XL.red}};
+        if (k === 2) cell.font = {color:{argb:XL.white}, size:12};
+      }
+    }
+    if (!(gone || soon)) row.getCell(2).font = {size:12, color:{argb:XL.ink}};
+    for (const k of [3, 5]){
+      const cell = row.getCell(k);
+      cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:XL.yellow}};
+      cell.font = {color:{argb:XL.ink}, bold: k === 3, size: k === 3 ? 14 : 11};
+      cell.protection = {locked:false};
+      cell.border = {top:{style:'thin', color:{argb:XL.line}}, bottom:{style:'thin', color:{argb:XL.line}}, left:{style:'thin', color:{argb:XL.line}}, right:{style:'thin', color:{argb:XL.line}}};
+    }
+    row.getCell(3).dataValidation = {type:'decimal', operator:'greaterThanOrEqual', formulae:[0], allowBlank:true, showErrorMessage:true, errorTitle:'Number only', error:'Type how many are in the car, or leave blank if it matches.'};
+    r++;
+  }
+  ws.addConditionalFormatting({ref:`D4:D${Math.max(4, last)}`, rules:[{type:'expression', formulae:['AND($C4<>"",$C4<>$B4)'], style:{fill:{type:'pattern', pattern:'solid', bgColor:{argb:XL.amber}}, font:{bold:true, color:{argb:XL.ink}}}}]});
+  r++;
+  ws.mergeCells(`A${r}:E${r}`);
+  ws.getCell(`A${r}`).value = 'Something in the car that isn’t listed here? Use the “Add missing” tab.';
+  ws.getCell(`A${r}`).font = {bold:true, color:{argb:XL.field}};
+  ws.getCell(`A${r}`).alignment = {wrapText:true};
+  ws.getRow(r).height = 32;
+  await ws.protect('', {selectLockedCells:true, selectUnlockedCells:true, formatColumns:true, formatRows:true});
+
+  // Add missing
+  const names = [...new Set(listed.map(x => x.it.n))].sort();
+  const xs = wb.addWorksheet('Add missing', {views:[{state:'frozen', ySplit:3, showGridLines:false}]});
+  xs.columns = [{width:22}, {width:12}, {width:12}, {width:7}, {width:16}, {width:4, hidden:true}];
+  xs.mergeCells('A1:E1');
+  xs.getCell('A1').value = 'Found something not on your list?';
+  xs.getCell('A1').font = {size:15, bold:true, color:{argb:XL.field}};
+  xs.mergeCells('A2:E2');
+  xs.getCell('A2').value = 'Pick the product (or type it), then the batch and expiry from the box or bottle, and how many.';
+  xs.getCell('A2').alignment = {wrapText:true, vertical:'top'};
+  xs.getRow(2).height = 32;
+  ['Product', 'Batch', 'Expiry', 'Qty', 'Note', 'Ref'].forEach((t, k) => {
+    const cell = xs.getRow(3).getCell(k + 1);
+    cell.value = t; cell.font = {bold:true, color:{argb:XL.white}};
+    cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:XL.field}};
+  });
+  const ls = wb.addWorksheet('Lists', {state:'veryHidden'});
+  names.forEach((n, k) => { ls.getCell(k + 1, 1).value = n; });
+  for (let k = 0; k < 15; k++){
+    const row = xs.getRow(4 + k);
+    row.height = 30;
+    row.getCell(6).value = 'x';
+    for (const col of [1, 2, 3, 4, 5]){
+      const cell = row.getCell(col);
+      cell.protection = {locked:false};
+      cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:XL.yellow}};
+      cell.font = {size:12};
+      cell.alignment = {vertical:'middle', wrapText: col === 1};
+      cell.border = {bottom:{style:'thin', color:{argb:XL.line}}, right:{style:'thin', color:{argb:XL.line}}};
+    }
+    row.getCell(3).numFmt = 'dd/mm/yyyy';
+    if (names.length) row.getCell(1).dataValidation = {type:'list', allowBlank:true, formulae:[`Lists!$A$1:$A$${names.length}`], showErrorMessage:false};
+    row.getCell(4).dataValidation = {type:'decimal', operator:'greaterThan', formulae:[0], allowBlank:true, showErrorMessage:true, errorTitle:'Number only', error:'Type how many you have.'};
+  }
+  await xs.protect('', {selectLockedCells:true, selectUnlockedCells:true, formatColumns:true, formatRows:true});
+
+  const is = wb.addWorksheet('_items', {state:'veryHidden'});
+  is.addRow(['ref', 'row', 'product', 'batch', 'expiry', 'vetit', 'unit', 'code', 'whole', 'wq', 'price']);
+  itemsSheet.forEach(v => is.addRow(v));
+  // How to
+  const hs = wb.addWorksheet('How to', {views:[{showGridLines:false}]});
+  hs.columns = [{width:5}, {width:60}];
+  hs.getCell('A1').value = 'How to do your stock take';
+  hs.getCell('A1').font = {size:15, bold:true, color:{argb:XL.field}};
+  const steps = [
+    'Make sure all your billing is up to date in VetIT on the road first.',
+    'Go down the Count tab. Check each product, batch and expiry against the car.',
+    'If the car matches the VetIT column, leave the yellow box blank.',
+    'If it’s different, type how many you actually have (in the same unit, e.g. ml). The Diff column goes amber.',
+    'Black rows are out of date. Red rows expire within 60 days. Bring black ones back to the office.',
+    'Found a batch or product that isn’t listed? Add it on the Add missing tab.',
+    'It saves automatically. When you’ve finished, message the office in Teams: “Stock take done”. (In the Stock Count app, tap Send to office instead.)',
+    'Don’t bill from the car until the office confirms VetIT is updated.'
+  ];
+  steps.forEach((t, k) => {
+    const row = hs.getRow(3 + k);
+    row.getCell(1).value = k + 1; row.getCell(1).font = {bold:true, size:13, color:{argb:XL.field}}; row.getCell(1).alignment = {vertical:'top'};
+    row.getCell(2).value = t; row.getCell(2).alignment = {wrapText:true, vertical:'top'}; row.getCell(2).font = {size:12};
+    row.height = Math.max(20, Math.ceil(t.length / 55) * 17 + 4);
+  });
+  }
+
+  // results tab
+  if (opts.resultsOnly && !(opts.history && opts.history.length)) wb.addWorksheet('Your results').getCell('A1').value = 'No finished counts yet.';
+  if (opts.history && opts.history.length){
+    const rs = wb.addWorksheet('Your results', {views:[{zoomScale:110}]});
+    rs.columns = [{width:14}, {width:18}, {width:13}, {width:13}, {width:13}, {width:13}, {width:15}, {width:13}];
+    rs.mergeCells('A1:H1');
+    rs.getCell('A1').value = `${vet}: your stock count results`;
+    rs.getCell('A1').font = {size:16, bold:true, color:{argb:XL.field}};
+    rs.mergeCells('A2:H2');
+    rs.getCell('A2').value = 'Your own counts only, with the team average for comparison. Nobody else’s individual figures are shown.';
+    rs.getCell('A2').font = {color:{argb:'FF56665D'}};
+    const hdr = ['Date', 'Car', 'Lines correct', 'Missing (not charged?)', 'Missing % of stock', 'Wrong batch products', 'Lines not transferred in', 'Expired stock'];
+    const h4 = rs.getRow(4);
+    hdr.forEach((t, i) => { const cell = h4.getCell(i + 1); cell.value = t; cell.font = {bold:true, color:{argb:XL.white}}; cell.fill = {type:'pattern', pattern:'solid', fgColor:{argb:XL.field}}; cell.alignment = {wrapText:true, vertical:'middle'}; });
+    h4.height = 34;
+    let rr = 5;
+    const put = (vals, style) => {
+      const row = rs.getRow(rr++);
+      vals.forEach((v, i) => { const cell = row.getCell(i + 1); cell.value = v; if (style) Object.assign(cell, style); });
+      row.getCell(3).numFmt = '0.0%'; row.getCell(4).numFmt = '£#,##0.00'; row.getCell(5).numFmt = '0.0%'; row.getCell(6).numFmt = '0.0'; row.getCell(7).numFmt = '0.0'; row.getCell(8).numFmt = '£#,##0.00';
+      return row;
+    };
+    if (opts.team){
+      const T = opts.team;
+      const row = put(['Team average', '', T.accuracy, T.missingV, T.missingPct, T.batchProducts, T.notTransLines, T.expiredV]);
+      for (let k = 1; k <= 8; k++){ row.getCell(k).font = {italic:true, bold:k === 1}; row.getCell(k).fill = {type:'pattern', pattern:'solid', fgColor:{argb:'FFDCEBE1'}}; }
+    }
+    for (const H of opts.history){
+      put([H.date, H.car, H.accuracy, H.missingV, H.missingPct, H.batch, H.notTrans, H.expiredV]);
+    }
+    rr++;
+    const latest = opts.history[0];
+    if (latest && latest.notes && latest.notes.length){
+      rs.getCell(`A${rr}`).value = `From your latest count (${latest.date}):`;
+      rs.getCell(`A${rr}`).font = {bold:true}; rr++;
+      for (const n of latest.notes){ rs.mergeCells(`A${rr}:H${rr}`); const cell = rs.getCell(`A${rr}`); cell.value = n; cell.alignment = {wrapText:true}; rs.getRow(rr).height = 32; rr++; }
+    }
+  }
+
+  if (opts.resultsOnly) return wb;
+  const ds = wb.addWorksheet('_data', {state:'veryHidden'});
+  ds.getCell('A1').value = 'stockcount-v1';
+  ds.getCell('A2').value = c.id;
+  ds.getCell('A3').value = vet;
+  ds.getCell('A4').value = c.vet || '';
+  ds.getCell('A5').value = 'open';
+  if (opts.team) ds.getCell('A8').value = JSON.stringify({avg:opts.team, n:opts.teamN || 0});
+  return wb;
+}
+const unitOfX = it => (it.u && !/^n\/?a$/i.test(it.u)) ? it.u : '';
+
+/* Read a completed workbook back (SheetJS) */
+function readWorkbook(XLSX, buf){
+  const wb = XLSX.read(buf, {type:'array', cellDates:true});
+  const ds = wb.Sheets['_data'];
+  if (!ds || !ds.A1 || String(ds.A1.v) !== 'stockcount-v1') throw new Error('notours');
+  const id = String(ds.A2 && ds.A2.v || '');
+  const ws = wb.Sheets['Count'];
+  if (!ws) throw new Error('notours');
+  const rows = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:null});
+  const hi = rows.findIndex(r => r && r.some(v => String(v || '').trim() === 'In car') && r.some(v => String(v || '').trim() === 'Ref'));
+  if (hi < 0) throw new Error('notours');
+  const H = rows[hi].map(v => String(v || '').trim());
+  const iq = H.indexOf('In car'), it = H.indexOf('Note'), ir = H.indexOf('Ref');
+  const counts = new Map(), extras = [];
+  const dstr = v => (typeof v === 'number' && v > 20000 && v < 80000) ? dstr(new Date(Date.UTC(1899, 11, 30) + v * 864e5)) : v instanceof Date ? `${String(v.getUTCDate()).padStart(2, '0')}/${String(v.getUTCMonth() + 1).padStart(2, '0')}/${v.getUTCFullYear()}` : String(v ?? '').trim();
+  let blanks = 0;
+  for (const r of rows.slice(hi + 1)){
+    if (!r) continue;
+    const ref = r[ir];
+    if (ref === 'x'){
+      const name = String(r[0] ?? '').trim(); const q = num(r[iq]);
+      if (name && q != null && q > 0) extras.push({n:name, b:String(r[1] ?? '').trim(), d:dstr(r[2]), q, t:String(r[it] ?? '').trim()});
+      continue;
+    }
+    if (typeof ref !== 'number') continue;
+    const raw = r[iq]; const q = raw === null || raw === '' ? null : num(raw);
+    const note = String(r[it] ?? '').trim();
+    if (q == null) blanks++;
+    counts.set(ref, {q, t:note});
+  }
+  const xs = wb.Sheets['Add missing'];
+  if (xs){
+    const xr = XLSX.utils.sheet_to_json(xs, {header:1, raw:true, defval:null});
+    const xh = xr.findIndex(r => r && String(r[0] || '').trim() === 'Product' && r.some(v => String(v || '').trim() === 'Qty'));
+    if (xh >= 0){
+      const X = xr[xh].map(v => String(v || '').trim());
+      const ib = X.indexOf('Batch'), ie = X.indexOf('Expiry'), iqq = X.indexOf('Qty'), inn = X.indexOf('Note');
+      for (const r of xr.slice(xh + 1)){
+        if (!r) continue;
+        const name = String(r[0] ?? '').trim(); const q = num(r[iqq]);
+        if (name && q != null && q > 0) extras.push({n:name, b:String(r[ib] ?? '').trim(), d:dstr(r[ie]), q, t:String(r[inn] ?? '').trim()});
+      }
+    }
+  }
+  return {id, counts, extras, blanks};
+}
+
+async function downloadReport(T, reports){
+  const esc = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const p1 = v => v == null ? '' : (Math.round(v * 1000) / 10).toFixed(1) + '%';
+  const m = v => v == null ? '' : v.toFixed(2);
+  const L = [];
+  L.push('Stock take report,' + new Date().toLocaleDateString('en-GB'));
+  L.push('');
+  L.push('Summary');
+  [['Missing, likely not charged (£)', m(T.missingV)], ['Lines missing', T.missingLines], ['Products with wrong batch', T.batchCount], ['Lines not transferred in', T.notTransLines], ['Not transferred in (£)', m(T.notTransV)], ['Lines negative on VetIT', T.negLines], ['Lines counted', T.lines], ['Lines correct', T.ok], ['Lines wrong', T.err], ['Stock accuracy', p1(T.accuracy)], ['Error rate', p1(T.errorRate)],
+   ['Stock value on VetIT (£)', m(T.vetitV)], ['Stock value counted (£)', m(T.countV)], ['Lost (£)', m(T.short)], ['Surplus (£)', m(T.surplus)],
+   ['Net (£)', m(T.net)], ['Value accuracy', p1(T.valueAccuracy)], ['Expired stock in cars (£)', m(T.expiredV)], ['Items not on VetIT', T.extras]]
+    .forEach(r => L.push(r.map(esc).join(',')));
+  L.push('');
+  L.push('By car');
+  L.push('Car,Vet,Lines,Correct,Wrong,Accuracy,Error rate,Missing (£),Wrong batch products,Not transferred lines,Lost (£),Surplus (£),Net (£),Expired (£)');
+  reports.forEach(R => L.push([R.car, R.vn || '', R.lines, R.ok, R.err, p1(R.accuracy), p1(R.errorRate), m(R.missingV), R.batchCount, R.notTransLines, m(R.short), m(R.surplus), m(R.net), m(R.expiredV)].map(esc).join(',')));
+  L.push('');
+  L.push('Losses');
+  L.push('Product,Batch,Expiry,Car,Missing,Unit,Value (£)');
+  T.losses.forEach(x => L.push([x.it.n, x.it.b, x.it.d, x.car, fmt(-x.diff), unitOf(x.it), m(x.v)].map(esc).join(',')));
+  L.push('');
+  L.push('Expired stock');
+  L.push('Product,Batch,Expiry,Car,Qty,Unit,Value (£)');
+  T.expired.forEach(x => L.push([x.it.n, x.it.b, x.it.d, x.car, fmt(x.q), unitOf(x.it), m(x.v)].map(esc).join(',')));
+  try { await S.downloads.save({filename:`stock-take-report-${new Date().toISOString().slice(0, 10)}.csv`, data:L.join('\r\n')}); }
+  catch (e){ if (e && e.code !== 'declined') toast('The download isn’t available here.'); }
+}
+function sheetCSV(d){
+  const head = parseCSV(d.sheet.header)[0].map(x => x.trim());
+  const ia = head.findIndex(x => /^ACTUAL Stock Level \(Sold In Unit\)$/i.test(x));
+  const iw = head.findIndex(x => /^ACTUAL Stock Level \(Whole Unit\)$/i.test(x));
+  const lines = [d.sheet.header];
+  for (const it of d.items){
+    if (it.x || it.r == null || d.sheet.rows[it.r] == null) continue;
+    const cells = parseCSV(d.sheet.rows[it.r])[0];
+    const v = it.q == null ? it.e : it.q;
+    if (ia >= 0) cells[ia] = v.toFixed(2);
+    if (iw >= 0) cells[iw] = (it.w && it.wq > 0) ? (v / it.wq).toFixed(2) : '';
+    lines.push(cells.map(qcsv).join(','));
+  }
+  return lines.join('\r\n') + '\r\n';
+}
+async function downloadSheet(d){
+  const name = `${(d.vet || 'count').replace(/[^\w ]+/g, '').trim().replace(/\s+/g, '-')}-stock-take-${(d.submittedAt || d.createdAt || '').slice(0, 10)}.csv`;
+  try { await S.downloads.save({filename:name, data:sheetCSV(d)}); }
+  catch (e){ if (e && e.code !== 'declined') toast('The download isn’t available here.'); }
+}
+
+
+/* ====================== ADMIN APP: Microsoft 365 + SharePoint ====================== */
+const SCOPES = ['User.Read', 'Files.ReadWrite.All', 'Sites.Read.All'];
+const GRAPH = 'https://graph.microsoft.com/v1.0';
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const ADMIN = '_Admin';
+const DEFAULT_VETS = ['Freddie', 'Emily', 'Heather', 'Izzi', 'Harry', 'Kit', 'Laura', 'Molly', 'Jess', 'Will', 'Ines', 'Caitlin', 'Kirby', 'Bryony', 'Sam'];
+
+const S = { office:true, canWrite:true, ready:false, err:'', counts:new Map(), tags:new Map(), prices:null, priceInfo:null, bench:null,
+  settings:null, settingsTag:null, roster:[], folders:[], lastCheck:null, checking:false,
+  downloads:{ save: async ({filename, data}) => saveFile(filename, data) } };
+let E = null;
+const CV = {id:null, filter:'all', q:''};
+
+function saveFile(filename, data){
+  const type = /\.csv$/i.test(filename) ? 'text/csv;charset=utf-8' : /\.xlsx$/i.test(filename) ? XLSX_TYPE : /\.zip$/i.test(filename) ? 'application/zip' : 'application/octet-stream';
+  const blob = data instanceof Blob ? data : new Blob([data], {type});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.append(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+const vetOf = d => d.vn || '';
+const nameOf = () => '';
+const slug = n => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'vet';
+const fullDay = iso => { try { return new Date(iso).toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'}); } catch { return ''; } };
+const rosterList = () => S.roster.slice().sort((a, b) => a.name.localeCompare(b.name));
+const teamAvg = () => S.bench && S.bench.n ? S.bench.avg : null;
+function finished(name){
+  return [...S.counts.entries()].map(([id, d]) => ({id, d})).filter(x => vetOf(x.d) === name && x.d.status !== 'open')
+    .sort((a, b) => String(b.d.submittedAt).localeCompare(String(a.d.submittedAt)));
+}
+function busy(btn, label, fn){
+  const old = btn ? btn.textContent : '';
+  if (btn){ btn.disabled = true; btn.textContent = label; }
+  return Promise.resolve().then(fn).catch(e => { console.error(e); toast(errText(e)); }).finally(() => { if (btn){ btn.disabled = false; btn.textContent = old; } });
+}
+function errText(e){
+  if (e && e.status === 403) return 'Your account doesn’t have permission for that on the Stock Takes site.';
+  if (e && e.status === 404) return 'That file or folder couldn’t be found. It may have been moved or deleted.';
+  if (e && e.status === 412) return 'Someone else changed this at the same time. Reload the page and try again.';
+  if (e && e.status === 423) return 'That file is open in Excel somewhere. Close it there and try again.';
+  return 'Something went wrong. Check your connection and try again.';
+}
+
+/* ---------- sign in ---------- */
+const configured = !/PASTE|yourpractice/.test(CONFIG.tenantId + CONFIG.clientId + CONFIG.siteHost);
+let pca = null, account = null;
+async function initAuth(){
+  pca = new msal.PublicClientApplication({
+    auth:{clientId:CONFIG.clientId, authority:`https://login.microsoftonline.com/${CONFIG.tenantId}`, redirectUri:location.origin + location.pathname},
+    cache:{cacheLocation:'localStorage'}
+  });
+  await pca.initialize();
+  const res = await pca.handleRedirectPromise();
+  account = (res && res.account) || pca.getAllAccounts()[0] || null;
+  if (account) pca.setActiveAccount(account);
+}
+async function token(){
+  try { return (await pca.acquireTokenSilent({scopes:SCOPES, account})).accessToken; }
+  catch (e){
+    if (e instanceof msal.InteractionRequiredAuthError || (e && /interaction_required|login_required|consent_required/.test(e.errorCode || ''))){
+      await pca.acquireTokenRedirect({scopes:SCOPES, account});
+      return new Promise(() => {});
+    }
+    throw e;
+  }
+}
+async function g(path, opt){
+  opt = opt || {};
+  const tok = await token();
+  for (let attempt = 0; attempt < 3; attempt++){
+    const res = await fetch(path.startsWith('http') ? path : GRAPH + path, Object.assign({}, opt, {headers:Object.assign({}, opt.headers || {}, {Authorization:'Bearer ' + tok})}));
+    if (res.ok) return res;
+    if ((res.status === 429 || res.status === 503) && attempt < 2){ await sleep(1500 * (attempt + 1)); continue; }
+    const err = new Error('graph ' + res.status); err.status = res.status; try { err.body = await res.json(); } catch {} throw err;
+  }
+}
+
+/* ---------- SharePoint storage ---------- */
+let D = null;
+const enc = p => p.split('/').map(encodeURIComponent).join('/');
+async function drive(){
+  if (D) return D;
+  const site = await (await g(`/sites/${CONFIG.siteHost}:${CONFIG.sitePath}?$select=id`)).json();
+  D = (await (await g(`/sites/${site.id}/drive?$select=id`)).json()).id;
+  return D;
+}
+async function getByPath(path){
+  try { return await (await g(`/drives/${D}/root:/${enc(path)}`)).json(); }
+  catch (e){ if (e.status === 404) return null; throw e; }
+}
+async function ensureFolder(path){
+  const it = await getByPath(path); if (it) return it;
+  const parts = path.split('/'); const name = parts.pop(); const parent = parts.join('/');
+  const url = parent ? `/drives/${D}/root:/${enc(parent)}:/children` : `/drives/${D}/root/children`;
+  return (await g(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name, folder:{}, '@microsoft.graph.conflictBehavior':'replace'})})).json();
+}
+async function listChildren(url){
+  const out = []; let next = url;
+  while (next){ const r = await (await g(next)).json(); out.push(...(r.value || [])); next = r['@odata.nextLink'] || null; }
+  return out;
+}
+async function fetchContent(item){
+  const res = await fetch(item['@microsoft.graph.downloadUrl']);
+  if (!res.ok) throw Object.assign(new Error('download'), {status:res.status});
+  return res;
+}
+async function putContent(path, body, type, eTag){
+  const headers = {'Content-Type':type}; if (eTag) headers['If-Match'] = eTag;
+  return (await g(`/drives/${D}/root:/${enc(path)}:/content`, {method:'PUT', headers, body})).json();
+}
+async function putItemContent(id, body, type, eTag){
+  const headers = {'Content-Type':type}; if (eTag) headers['If-Match'] = eTag;
+  return (await g(`/drives/${D}/items/${id}/content`, {method:'PUT', headers, body})).json();
+}
+async function deleteItem(id){ await g(`/drives/${D}/items/${id}`, {method:'DELETE'}); }
+async function saveSettings(){
+  const it = await putContent(`${ADMIN}/settings.json`, JSON.stringify(S.settings), 'application/json', S.settingsTag);
+  S.settingsTag = it.eTag; applySettings();
+}
+async function saveCount(d){
+  const doc = Object.assign({}, d); delete doc._dirtyAt;
+  const it = await putContent(`${ADMIN}/counts/${d.id}.json`, JSON.stringify(doc), 'application/json', S.tags.get(d.id) || null);
+  S.tags.set(d.id, it.eTag); S.counts.set(d.id, d);
+}
+function applySettings(){
+  const st = S.settings;
+  S.roster = st.roster || [];
+  S.prices = st.prices && Array.isArray(st.prices.keys) ? new Map(st.prices.keys.map((k, i) => [k, st.prices.vals[i]])) : null;
+  S.priceInfo = st.prices ? {source:st.prices.source, updatedAt:st.prices.updatedAt, products:st.prices.products} : null;
+  S.bench = st.bench || null;
+}
+async function loadAll(){
+  await drive();
+  try { await ensureFolder(ADMIN); await ensureFolder(`${ADMIN}/counts`); }
+  catch (e){ if (e.status === 403 || e.status === 401){ S.notAdmin = true; return; } throw e; }
+  const root = await listChildren(`/drives/${D}/root/children?$top=200&$select=id,name,folder,webUrl`);
+  S.folders = root.filter(x => x.folder && x.name !== ADMIN).map(x => ({id:x.id, name:x.name, webUrl:x.webUrl})).sort((a, b) => a.name.localeCompare(b.name));
+  const st = await getByPath(`${ADMIN}/settings.json`);
+  if (st){ S.settings = await (await fetchContent(st)).json(); S.settingsTag = st.eTag; }
+  else {
+    S.settings = {roster:DEFAULT_VETS.map(n => ({name:n, folder:(S.folders.find(f => f.name.toLowerCase().startsWith(n.toLowerCase() + ' ')) || S.folders.find(f => f.name.toLowerCase() === n.toLowerCase()) || {}).name || ''})), vetmap:{}, prices:null, bench:null};
+    await saveSettings();
+  }
+  applySettings();
+  const files = (await listChildren(`/drives/${D}/root:/${enc(ADMIN + '/counts')}:/children?$top=500`)).filter(x => x.file && /\.json$/i.test(x.name));
+  S.counts = new Map(); S.tags = new Map();
+  for (let i = 0; i < files.length; i += 6){
+    await Promise.all(files.slice(i, i + 6).map(async f => {
+      try { const d = await (await fetchContent(f)).json(); if (d && d.id){ S.counts.set(d.id, d); S.tags.set(d.id, f.eTag); } } catch {}
+    }));
+  }
+}
+
+/* ---------- vet workbooks (read/write) ---------- */
+function cellVal(c){
+  const v = c.value;
+  if (v == null) return null;
+  if (v instanceof Date) return v;
+  if (typeof v === 'object'){
+    if (v.richText) return v.richText.map(r => r.text).join('');
+    if ('result' in v) return v.result;
+    if (v.text != null) return v.text;
+    if (v.formula) return null;
+  }
+  return v;
+}
+function dateStr(v){
+  if (v == null || v === '') return '';
+  if (typeof v === 'number' && v > 20000 && v < 80000) v = new Date(Date.UTC(1899, 11, 30) + v * 864e5);
+  if (v instanceof Date) return `${String(v.getUTCDate()).padStart(2, '0')}/${String(v.getUTCMonth() + 1).padStart(2, '0')}/${v.getUTCFullYear()}`;
+  return String(v).trim();
+}
+function readBook(wb){
+  const ds = wb.getWorksheet('_data'), is = wb.getWorksheet('_items'), cs = wb.getWorksheet('Count'), xs = wb.getWorksheet('Add missing');
+  if (!ds || cellVal(ds.getCell('A1')) !== 'stockcount-v1' || !cs) throw new Error('notours');
+  const meta = {id:String(cellVal(ds.getCell('A2')) || ''), status:String(cellVal(ds.getCell('A5')) || 'open'), sentAt:cellVal(ds.getCell('A6')), sentBy:cellVal(ds.getCell('A7'))};
+  const items = [];
+  if (is) is.eachRow((row, n) => {
+    if (n === 1) return;
+    const r = +cellVal(row.getCell(2)); if (!r) return;
+    const t = cellVal(cs.getCell(r, 5));
+    items.push({ref:+cellVal(row.getCell(1)), row:r, q:num(cellVal(cs.getCell(r, 3))), t: t == null ? '' : String(t)});
+  });
+  else cs.eachRow((row, n) => {           // older workbooks without the _items tab
+    const ref = cellVal(row.getCell(6));
+    if (typeof ref === 'number'){ const t = cellVal(row.getCell(5)); items.push({ref, row:n, q:num(cellVal(row.getCell(3))), t: t == null ? '' : String(t)}); }
+  });
+  const extras = [];
+  if (xs) for (let r = 4; r <= 18; r++){
+    const n = cellVal(xs.getCell(r, 1)), q = num(cellVal(xs.getCell(r, 4)));
+    if (n != null && String(n).trim() && q != null && q > 0) extras.push({n:String(n).trim(), b:String(cellVal(xs.getCell(r, 2)) ?? '').trim(), d:dateStr(cellVal(xs.getCell(r, 3))), q, t:String(cellVal(xs.getCell(r, 5)) ?? '')});
+  }
+  return {meta, items, extras};
+}
+function applyReturn(d, M){
+  const byRef = new Map(M.items.map(i => [i.ref, i]));
+  const items = [];
+  d.items.forEach((it, i) => {
+    if (it.x) return;
+    const m = byRef.get(i);
+    const n = Object.assign({}, it, {q: m && m.q != null ? m.q : it.e, t: (m && m.t) || it.t || ''});
+    delete n.k; delete n.a;
+    items.push(n);
+  });
+  for (const x of M.extras){
+    const match = items.find(it => !it.x && it.n.toLowerCase() === x.n.toLowerCase());
+    const it = {c: match ? match.c : '', n: match ? match.n : x.n, e:0, q:x.q, t:x.t || '', x:true};
+    if (x.b) it.b = x.b; if (x.d) it.d = x.d;
+    if (match) for (const k of ['u', 'w', 'wq', 'p']) if (match[k] != null) it[k] = match[k];
+    items.push(it);
+  }
+  d.items = items;
+}
+async function loadExcel(){ if (!window.ExcelJS) throw new Error('load'); }
+function notesFor(R){
+  const A = R.A, n = [];
+  if (A.missingLines) n.push(`${gbp(A.missingV)} missing across ${A.missingLines} ${A.missingLines === 1 ? 'line' : 'lines'}, most likely used but not charged.`);
+  if (A.batchProducts.length) n.push(`Wrong batch recorded when selling: ${A.batchProducts.map(b => b.name).join(', ')}.`);
+  if (A.notTransLines) n.push(`${A.notTransLines} ${A.notTransLines === 1 ? 'line' : 'lines'} not transferred into the car before use.`);
+  if (!n.length) n.push('No missing stock, wrong batches or untransferred stock. Well done.');
+  return n;
+}
+function historyFor(name, exceptId){
+  return finished(name).filter(x => x.id !== exceptId).map(x => {
+    const R = countReport(x.d);
+    return {date:fullDay(x.d.submittedAt), car:x.d.vet || '', accuracy:R.accuracy, missingV:R.missingV, missingPct:R.missingPct,
+      batch:R.batchCount, notTrans:R.notTransLines, expiredV:R.expiredV, notes:notesFor(R)};
+  });
+}
+async function workbookBuffer(d){
+  const c = Object.assign({}, d, {vn:vetOf(d) || 'Vet'});
+  const wb = await buildWorkbook(window.ExcelJS, c, {sent:fullDay(d.createdAt), lines:d.items.filter(i => !i.x).length,
+    history:historyFor(vetOf(d), d.id), team:teamAvg(), teamN:S.bench && S.bench.n});
+  return wb.xlsx.writeBuffer();
+}
+function downloadResults(name, btn){
+  return busy(btn, 'Making results…', async () => {
+    const wb = await buildWorkbook(window.ExcelJS, {vn:name, items:[]}, {resultsOnly:true, history:historyFor(name, null), team:teamAvg()});
+    saveFile(`${slug(name)}-stock-count-results.xlsx`, await wb.xlsx.writeBuffer());
+  });
+}
+
+/* ---------- checking for returned counts ---------- */
+async function checkReturned(){
+  if (S.checking) return 0;
+  S.checking = true;
+  let back = 0;
+  try {
+    const open = [...S.counts.values()].filter(d => d.status === 'open' && d.file && d.file.id);
+    for (const d of open){
+      let meta;
+      try { meta = await (await g(`/drives/${D}/items/${d.file.id}`)).json(); }
+      catch (e){ if (e.status === 404 && !d.file.missing){ d.file.missing = true; await saveCount(d); } continue; }
+      if (d.file.missing){ d.file.missing = false; }
+      if (meta.lastModifiedDateTime === d.file.lastModified) continue;
+      const buf = await (await fetchContent(meta)).arrayBuffer();
+      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf);
+      let M; try { M = readBook(wb); } catch { continue; }
+      d.file.lastModified = meta.lastModifiedDateTime; d.file.eTag = meta.eTag;
+      if (M.meta.id !== d.id){ await saveCount(d); continue; }
+      d.progress = {checked:M.items.filter(i => i.q != null).length, lines:M.items.length, at:meta.lastModifiedDateTime};
+      if (M.meta.status === 'submitted'){
+        applyReturn(d, M);
+        d.status = 'submitted'; d.submittedAt = M.meta.sentAt || meta.lastModifiedDateTime; d.via = 'app';
+        back++;
+      }
+      await saveCount(d);
+    }
+    S.lastCheck = new Date();
+    if (back) await updateBench();
+  } finally { S.checking = false; }
+  return back;
+}
+async function uploadWorkbooks(files){
+  let ok = 0; const problems = [];
+  for (const f of files){
+    try {
+      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer());
+      const M = readBook(wb); const d = S.counts.get(M.meta.id);
+      if (!d){ problems.push(`${f.name}: that count isn’t in the system`); continue; }
+      if (d.status !== 'open' && !(await ask(`${d.vet} has already come back`, `Replace it with the figures in ${f.name}?`, 'Replace', 'Skip'))) continue;
+      applyReturn(d, M);
+      d.status = 'submitted'; d.submittedAt = new Date().toISOString(); d.via = 'upload';
+      await saveCount(d); ok++;
+    } catch (e){ problems.push(`${f.name} isn’t a stock count workbook`); }
+  }
+  if (ok) await updateBench();
+  if (problems.length) await ask(ok ? `${ok} uploaded, ${problems.length} not` : 'Nothing uploaded', problems.join('. ') + '.', 'OK', 'Close');
+  else toast(ok === 1 ? 'Workbook uploaded' : `${ok} workbooks uploaded`);
+  render(true);
+}
+async function updateBench(){
+  const cutoff = Date.now() - 180 * 864e5;
+  const latest = new Map();
+  for (const d of S.counts.values()){
+    const vn = vetOf(d);
+    if (!vn || d.status === 'open') continue;
+    const t = Date.parse(d.submittedAt) || 0; if (t < cutoff) continue;
+    const cur = latest.get(vn);
+    if (!cur || t > (Date.parse(cur.submittedAt) || 0)) latest.set(vn, d);
+  }
+  const rs = [...latest.values()].map(countReport);
+  if (!rs.length) return;
+  const mean = f => { const v = rs.map(f).filter(x => x != null && !isNaN(x)); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10000) / 10000 : null; };
+  const avg = {accuracy:mean(r => r.accuracy), missingV:mean(r => r.missingV), missingPct:mean(r => r.missingPct), batchProducts:mean(r => r.batchCount),
+    notTransLines:mean(r => r.notTransLines), expiredV:mean(r => r.expiredV), errorRate:mean(r => r.errorRate)};
+  if (S.settings.bench && JSON.stringify(S.settings.bench.avg) === JSON.stringify(avg) && S.settings.bench.n === rs.length) return;
+  S.settings.bench = {avg, n:rs.length, updatedAt:new Date().toISOString()};
+  try { await saveSettings(); } catch {}
+}
+
+/* ---------- price list ---------- */
+async function uploadPrices(file){
+  if (!file) return;
+  try {
+    const P = parsePriceList(parseCSV(await file.text()).map(r => r.map(x => String(x ?? ''))));
+    if (!P){ toast('That file doesn’t look like a VetIT price list. It needs Code and Net columns.'); return; }
+    S.settings.prices = {keys:P.keys, vals:P.vals, products:P.products, source:file.name, updatedAt:new Date().toISOString()};
+    await saveSettings(); await updateBench();
+    toast(`Price list updated: ${P.products} products`); render(true);
+  } catch (e){ toast(errText(e)); }
+}
+function fileButton(label, accept, multiple, onFiles, cls){
+  return h('label', {class:'btn ' + (cls || 'quiet'), tabindex:'0', onkeydown: e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); e.currentTarget.querySelector('input').click(); } }},
+    label, h('input', {type:'file', accept, multiple:!!multiple, hidden:true, onchange: e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) onFiles(f); }}));
+}
+function priceBox(){
+  const info = S.priceInfo;
+  return h('div', {class:'note'},
+    info ? `£ figures use the Net price from ${info.source}, uploaded ${day(info.updatedAt)} (${info.products} products).`
+         : '£ figures use the prices in each VetIT stock export. Upload your VetIT price list to use Net prices instead.',
+    h('div', {class:'actions', style:'margin:10px 0 0'}, fileButton(info ? 'Replace price list' : 'Upload price list', '.csv', false, f => uploadPrices(f[0]))));
+}
+
+/* ---------- routing & rendering ---------- */
+function route(){
+  const r = location.hash.slice(1);
+  if (r.startsWith('review-')) return {v:'review', id:r.slice(7)};
+  if (r === 'new') return {v:'new'};
+  if (r === 'vets') return {v:'vets'};
+  if (r === 'report') return {v:'report'};
+  if (r.startsWith('vet-')) return {v:'results', vid:r.slice(4)};
+  return {v:'home'};
+}
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+function render(keepScroll){
+  const app = $('#app'); const y = window.scrollY;
+  app.replaceChildren();
+  if (!configured){ app.append(h('h1', {text:'Almost ready'}), h('p', {text:'Fill in the settings at the top of admin.html (the same five lines as index.html), then upload it again.'})); return; }
+  if (S.err){ app.append(h('p', {class:'note warn', text:S.err}), h('button', {class:'btn', type:'button', text:'Try again', onclick: () => location.reload()})); return; }
+  if (!account){ return signInScreen(app); }
+  if (!S.ready){ app.append(h('p', {class:'muted', text:'Loading stock counts from SharePoint…'})); return; }
+  if (S.notAdmin){ app.append(h('h1', {text:'Office only'}), h('p', {text:'This page is for the office. Your account can’t open the admin area of the Stock Takes site. Vets use the Stock Count app instead.'})); return; }
+  const r = route();
+  app.classList.toggle('wide', r.v === 'report' || r.v === 'review' || r.v === 'results');
+  if (r.v === 'new') viewNew(app);
+  else if (r.v === 'review') viewReview(app, r.id);
+  else if (r.v === 'report') viewReport(app);
+  else if (r.v === 'vets') viewVets(app);
+  else if (r.v === 'results') viewResults(app, r.vid);
+  else viewHome(app);
+  if (keepScroll) window.scrollTo(0, y);
+}
+function signInScreen(app){
+  app.append(h('div', {style:'text-align:center; padding:30px 0'},
+    h('img', {src:'logo.png', alt:'Tyndale Farm Veterinary Practice', style:'width:min(340px, 85%); height:auto; display:block; margin:0 auto 24px'}),
+    h('h1', {text:'Stock count: office'}),
+    h('p', {class:'muted', text:'Sign in with your work Microsoft account.'}),
+    h('button', {class:'btn', type:'button', text:'Sign in', onclick: () => pca.loginRedirect({scopes:SCOPES, prompt:'select_account'})})));
+}
+
+/* ---------- home ---------- */
+function viewHome(app){
+  const all = [...S.counts.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const open = all.filter(c => c.status === 'open'), sub = all.filter(c => c.status === 'submitted'), done = all.filter(c => c.status === 'done').slice(0, 15);
+  const chk = h('button', {class:'btn quiet', type:'button', text:'Check for returned counts', onclick: e => busy(e.currentTarget, 'Checking…', async () => {
+    const n = await checkReturned(); toast(n ? `${n} ${n === 1 ? 'count has' : 'counts have'} come back` : 'Nothing new back yet'); render(true);
+  })});
+  app.append(h('h1', {text:'Car stock counts'}),
+    h('div', {class:'actions'}, h('a', {class:'btn', href:'#new', text:'Start counts'}), chk,
+      all.some(c => c.status !== 'open') ? h('a', {class:'btn quiet', href:'#report', text:'Stock take report'}) : null),
+    S.lastCheck ? h('p', {class:'small muted', text:`Last checked ${S.lastCheck.toLocaleTimeString('en-GB', {hour:'2-digit', minute:'2-digit'})}. Checks automatically every few minutes while this page is open.`}) : null);
+  const section = (title, list, emptyText) => {
+    app.append(h('h2', {text:title}));
+    if (!list.length){ app.append(h('div', {class:'empty', text:emptyText})); return; }
+    app.append(h('ul', {class:'list'}, list.map(c => {
+      const st = stats(c);
+      let subline, go;
+      if (c.status === 'open'){
+        subline = c.file && c.file.missing ? 'Workbook missing from their folder' : c.progress ? `Sent ${day(c.createdAt)}. ${c.progress.checked} of ${c.progress.lines} checked so far` : `Sent ${day(c.createdAt)}. Not started yet`;
+        go = 'View';
+      } else if (c.status === 'submitted'){ subline = `Back ${dayTime(c.submittedAt)}. ${st.entered} of ${st.changes} entered`; go = 'Enter'; }
+      else { subline = `Entered in VetIT ${day(c.doneAt)}`; go = 'View'; }
+      return h('li', null, h('a', {class:'card', href:'#review-' + c.id},
+        h('span', {class:'vet'}, c.vet || 'Unnamed', h('span', {class:'muted small', style:'font-weight:400', text:'  ' + (vetOf(c) || 'No vet')})),
+        h('span', {class:'go', text:go}),
+        h('span', {class:'sub'}, subline, st.changes && c.status !== 'open' ? [', ', h('span', {class:'chg', text: st.changes === 1 ? '1 change' : st.changes + ' changes'})] : '')));
+    })));
+  };
+  section('Ready to enter in VetIT', sub, 'Nothing waiting. Counts appear here as soon as a vet taps Send to office.');
+  section('Waiting for vets', open, 'No counts out with vets.');
+  section('Entered', done, 'Finished counts will show here.');
+  const names = rosterList().map(r => r.name);
+  app.append(h('h2', {text:'Vets'}), h('ul', {class:'list'}, names.map(n => {
+    const f = finished(n).length;
+    return h('li', null, h('a', {class:'card', href:'#vet-' + slug(n)}, h('span', {class:'vet', text:n}), h('span', {class:'go', text:'Results'}),
+      h('span', {class:'sub', text: f ? `${f} finished ${f === 1 ? 'count' : 'counts'}` : 'No finished counts yet'})));
+  })), h('div', {class:'actions'}, h('a', {class:'btn quiet', href:'#vets', text:'Vet list and folders'}),
+    fileButton('Upload a completed workbook', '.xlsx', true, uploadWorkbooks)),
+  h('p', {class:'small muted', text:'Upload is only needed if a vet filled in their workbook somewhere other than their folder.'}));
+}
+
+/* ---------- start counts ---------- */
+async function onFile(file){
+  Object.assign(NEW, {error:'', rows:null, fileName:file ? file.name : '', vetit:false, skipLocs:new Set(), assign:new Map()});
+  if (!file){ render(); return; }
+  try {
+    const rows = parseCSV(await file.text()).map(r => r.map(x => String(x ?? ''))).filter(r => r.some(x => x.trim() !== ''));
+    if (!rows.length) throw new Error('empty');
+    NEW.rows = rows; guessColumns();
+    if (NEW.cols.n < 0 || NEW.cols.e < 0) throw new Error('cols');
+    for (const x of buildGroups()){ const vn = (S.settings.vetmap || {})[x.loc]; if (vn) NEW.assign.set(x.loc, {name:vn}); }
+  } catch (e){
+    NEW.rows = null;
+    NEW.error = 'That file couldn’t be read as a VetIT stock take export. Export it from VetIT as CSV and try again.';
+  }
+  render();
+}
+function folderFor(name){ const r = S.roster.find(x => x.name === name); return r && r.folder ? r.folder : ''; }
+function viewNew(app){
+  app.append(h('a', {class:'back', href:'#home', text:'‹ All counts'}), h('h1', {text:'Start counts'}),
+    h('p', {class:'muted', text:'Upload the stock take export from VetIT. Each car’s workbook goes straight into its vet’s folder, ready in their app.'}),
+    h('div', {class:'actions'}, fileButton(NEW.rows ? 'Choose a different file' : 'Choose VetIT export (CSV)', '.csv,text/csv', false, f => onFile(f[0]), NEW.rows ? 'quiet' : '')),
+    NEW.fileName && NEW.rows ? h('p', {class:'small muted', text:`Loaded ${NEW.fileName}${NEW.vetit ? '. Recognised as a VetIT stock export.' : ''}`}) : null,
+    NEW.error ? h('p', {class:'note warn', text:NEW.error}) : null);
+  if (!NEW.rows) return;
+  app.append(h('label', {class:'check'}, h('input', {type:'checkbox', checked:NEW.skipZero, onchange: e => { NEW.skipZero = e.target.checked; render(true); }}), 'Leave out lines with zero stock'));
+  const groups = buildGroups();
+  app.append(h('h2', {text: groups.length > 1 ? `${groups.length} locations in this file` : 'One location in this file'}),
+    h('p', {class:'muted', text:'Untick any you don’t want, such as the office. Choose the vet for each car; it’s remembered for next time.'}));
+  const roster = rosterList();
+  app.append(h('ul', {class:'locs'}, groups.map(g => {
+    const cur = NEW.assign.get(g.loc);
+    const fold = cur ? folderFor(cur.name) : '';
+    return h('li', null,
+      h('label', null, h('input', {type:'checkbox', checked:!NEW.skipLocs.has(g.loc), onchange: e => { e.target.checked ? NEW.skipLocs.delete(g.loc) : NEW.skipLocs.add(g.loc); render(true); }}),
+        h('span', null, h('strong', {text:g.loc || 'No location'}), ' ', h('span', {class:'muted small', text:`${g.items.length} lines`}))),
+      NEW.skipLocs.has(g.loc) ? null : h('div', {class:'picker'},
+        h('select', {class:'t', 'aria-label':'Vet for ' + (g.loc || 'this count'), onchange: e => { e.target.value ? NEW.assign.set(g.loc, {name:e.target.value}) : NEW.assign.delete(g.loc); render(true); }},
+          h('option', {value:'', text:'Choose the vet', selected:!cur}), roster.map(r => h('option', {value:r.name, text:r.name, selected: !!cur && cur.name === r.name}))),
+        cur && !fold ? h('p', {class:'small', style:'color:var(--danger); margin:6px 0 0', text:`${cur.name} has no folder set. Set it in Vet list and folders first.`}) : null,
+        cur && fold ? h('p', {class:'small muted', style:'margin:6px 0 0', text:`Goes to: ${fold}`}) : null));
+  })));
+  const chosen = groups.filter(x => !NEW.skipLocs.has(x.loc));
+  const ready = !NEW.busy && chosen.length && chosen.every(x => NEW.assign.has(x.loc) && folderFor(NEW.assign.get(x.loc).name));
+  app.append(h('div', {class:'actions'}, h('button', {class:'btn', type:'button', disabled:!ready, text: NEW.busy ? 'Sending…' : `Send ${chosen.length} ${chosen.length === 1 ? 'count' : 'counts'} to vets`, onclick:createCounts})));
+}
+async function createCounts(){
+  NEW.busy = true; render(true);
+  const groups = buildGroups().filter(x => !NEW.skipLocs.has(x.loc));
+  const header = (NEW.rows[NEW.header] || []).map(x => /[",\r\n]/.test(x) ? qcsv(x) : x).join(',');
+  const stamp = new Date().toISOString().slice(0, 10);
+  let made = 0; const failed = [];
+  for (const g of groups){
+    const vn = NEW.assign.get(g.loc).name, folder = folderFor(vn);
+    const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const now = new Date().toISOString();
+    const d = {id, vet:g.loc || vn, vn, status:'open', createdAt:now, updatedAt:now, source:NEW.fileName, items:g.items, sheet:{header, rows:g.rows, vetit:NEW.vetit}};
+    try {
+      const buf = await workbookBuffer(d);
+      const name = `${slug(g.loc || vn)}-stock-count-${stamp}-${id.slice(-4)}.xlsx`;
+      const it = await putContent(`${folder}/${name}`, new Blob([buf], {type:XLSX_TYPE}), XLSX_TYPE, null);
+      d.file = {id:it.id, name:it.name, folder, webUrl:it.webUrl, eTag:it.eTag, lastModified:it.lastModifiedDateTime};
+      await saveCount(d);
+      if (g.loc) S.settings.vetmap = Object.assign({}, S.settings.vetmap, {[g.loc]:vn});
+      made++;
+    } catch (e){ console.error(e); failed.push(`${g.loc || vn} (${errText(e)})`); }
+  }
+  try { await saveSettings(); } catch {}
+  NEW.busy = false;
+  if (failed.length){ await ask(made ? `${made} sent, ${failed.length} not` : 'Nothing was sent', failed.join('. '), 'OK', 'Close'); render(true); return; }
+  Object.assign(NEW, {fileName:'', rows:null, header:0, cols:BLANKCOLS(), vetit:false, skipLocs:new Set(), assign:new Map(), error:''});
+  toast(`${made} ${made === 1 ? 'count' : 'counts'} sent. Each vet will see it in their app.`);
+  location.hash = 'home';
+}
+
+/* ---------- one count ---------- */
+let saveTimer = null;
+function queueSave(d){
+  clearTimeout(saveTimer);
+  const st = $('#save'); if (st){ st.textContent = 'Saving…'; st.classList.remove('bad'); }
+  saveTimer = setTimeout(async () => {
+    try { await saveCount(d); if ($('#save')) $('#save').textContent = 'All changes saved'; }
+    catch (e){ if ($('#save')){ $('#save').textContent = errText(e); $('#save').classList.add('bad'); } }
+  }, 800);
+}
+function viewReview(app, id){
+  const d = S.counts.get(id);
+  if (!d){ app.append(h('p', {class:'note', text:'This count has been removed.'}), h('a', {class:'back', href:'#home', text:'Back to counts'})); return; }
+  app.append(h('a', {class:'back', href:'#home', text:'‹ All counts'}), h('h1', {text:d.vet || 'Car count'}),
+    h('p', {class:'small muted'}, 'Vet: ', d.vn ? h('a', {href:'#vet-' + slug(d.vn), text:d.vn}) : 'none', d.file ? [' · Workbook: ', d.file.webUrl ? h('a', {href:d.file.webUrl, target:'_blank', rel:'noopener', text:d.file.name}) : d.file.name] : ''));
+  if (d.status === 'open'){
+    app.append(h('div', {class:'note'},
+      h('strong', {text:`Out with ${d.vn || 'the vet'}`}),
+      h('div', {class:'small', text: d.file && d.file.missing ? 'The workbook is no longer in their folder. Put it back, or delete this count and start again.'
+        : d.progress ? `${d.progress.checked} of ${d.progress.lines} lines checked, last saved ${dayTime(d.progress.at)}.` : 'They haven’t started yet.'}),
+      h('div', {class:'actions', style:'margin:10px 0 0'},
+        h('button', {class:'btn', type:'button', text:'Check now', onclick: e => busy(e.currentTarget, 'Checking…', async () => { const n = await checkReturned(); toast(n ? 'It’s back' : 'Not sent yet'); render(true); })}),
+        fileButton('Upload completed workbook', '.xlsx', false, uploadWorkbooks))));
+    deleteButton(app, d);
+    return;
+  }
+  const s = stats(d);
+  const changes = d.items.map((it, i) => ({it, i})).filter(({it}) => isChange(it));
+  const assumed = d.items.filter(it => it.a).length;
+  const editable = d.status === 'submitted';
+  const AN = analyse(d);
+  app.append(h('p', {class:'muted', text: d.status === 'submitted' ? `Back ${dayTime(d.submittedAt)}. Make each change in VetIT as an adjustment, then tick it off here.` : `Entered in VetIT ${dayTime(d.doneAt)}.`}));
+  app.append(findingsBlock(d, false));
+  app.append(h('p', null, h('strong', {id:'progtxt', text: changes.length ? `${s.entered} of ${changes.length} changes entered` : 'No changes: the car matches VetIT.'}), h('br'),
+    h('span', {class:'small muted', text:`${s.listed} lines on the list${assumed ? `, ${assumed} sent as matching without being checked individually` : ''}.`})));
+  if (changes.length){
+    app.append(h('div', {class:'scroll'}, h('table', null,
+      h('thead', null, h('tr', null, ['Product', 'Batch', 'Expiry', 'VetIT', 'In car', 'Adjust', 'Value', 'Likely cause', 'Entered'].map((t, k) => h('th', {class: k >= 3 && k <= 6 ? 'num' : null, text:t})))),
+      h('tbody', null, changes.map(({it, i}) => h('tr', {class:expClass(it) || null},
+        h('td', null, h('strong', {text:it.n}), unitOf(it) ? h('div', {class:'small muted', text:'Counted in ' + unitOf(it)}) : null,
+          it.x ? h('div', {class:'small', style:'font-weight:700', text:'Not on the VetIT list'}) : null, it.t ? h('div', {class:'small muted', text:'Note: ' + it.t}) : null),
+        h('td', {text:it.b || ''}), h('td', null, expRow(it)),
+        h('td', {class:'num', text: it.x ? '' : fmt(it.e)}), h('td', {class:'num', text:fmt(it.q)}),
+        h('td', {class:'num'}, h('strong', {text:sign(adj(it))})),
+        (() => { const pr = priceOf(it, d); const v = pr == null ? null : adj(it) * pr; return h('td', {class:'num' + (v < 0 ? ' loss' : ''), text: v == null ? '–' : gbp(v)}); })(),
+        h('td', null, whyChip(AN.cat[i])),
+        h('td', null, h('input', {type:'checkbox', checked:!!it.k, disabled:!editable, 'aria-label':'Entered in VetIT: ' + it.n, style:'width:24px;height:24px;accent-color:var(--field)',
+          onchange: e => { it.k = e.target.checked; queueSave(d); const p = $('#progtxt'); if (p) p.textContent = `${stats(d).entered} of ${changes.length} changes entered`; }}))))))));
+  }
+  if (editable) app.append(h('p', {class:'small muted', id:'save'}));
+  const acts = h('div', {class:'actions'});
+  if (changes.length) acts.append(h('button', {class:'btn quiet', type:'button', text:'Download changes (CSV)', onclick: () => downloadCSV(d, changes)}));
+  if (d.sheet && d.sheet.vetit) acts.append(h('button', {class:'btn quiet', type:'button', text:'Download completed VetIT sheet', onclick: () => downloadSheet(d)}));
+  if (editable){
+    acts.append(h('button', {class:'btn', type:'button', text:'Mark count as entered', onclick: e => busy(e.currentTarget, 'Saving…', async () => {
+      const left = changes.length - stats(d).entered;
+      if (left && !(await ask('Some changes aren’t ticked', `${left} ${left === 1 ? 'change hasn’t' : 'changes haven’t'} been ticked as entered. Mark the count as entered anyway?`, 'Mark as entered', 'Go back'))) return;
+      clearTimeout(saveTimer); d.status = 'done'; d.doneAt = new Date().toISOString(); await saveCount(d); toast('Count marked as entered'); render(true);
+    })}));
+    acts.append(h('button', {class:'btn quiet', type:'button', text:'Reopen for ' + (d.vn || 'the vet'), onclick: e => busy(e.currentTarget, 'Reopening…', async () => {
+      if (!(await ask('Reopen this count?', 'The vet will be able to change their count again in the app. Their figures so far are kept.', 'Reopen', 'Cancel'))) return;
+      if (d.file && d.file.id){
+        const meta = await (await g(`/drives/${D}/items/${d.file.id}`)).json();
+        const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await (await fetchContent(meta)).arrayBuffer());
+        const ds = wb.getWorksheet('_data'); ds.getCell('A5').value = 'open'; ds.getCell('A6').value = null; ds.getCell('A7').value = null;
+        const it = await putItemContent(d.file.id, new Blob([await wb.xlsx.writeBuffer()], {type:XLSX_TYPE}), XLSX_TYPE, meta.eTag);
+        d.file.lastModified = it.lastModifiedDateTime; d.file.eTag = it.eTag;
+      }
+      d.status = 'open'; delete d.submittedAt; await saveCount(d); await updateBench(); toast('Reopened. The vet can change it in the app.'); render(true);
+    })}));
+  }
+  app.append(acts);
+  deleteButton(app, d);
+}
+function deleteButton(app, d){
+  app.append(h('div', {class:'actions'}, h('button', {class:'btn danger', type:'button', text:'Delete this count', onclick: e => busy(e.currentTarget, 'Deleting…', async () => {
+    if (!(await ask('Delete this count?', 'It will be removed for everyone, including the vet’s workbook and results. This can’t be undone.', 'Delete', 'Keep it'))) return;
+    if (d.file && d.file.id){ try { await deleteItem(d.file.id); } catch (e2){ if (e2.status !== 404) throw e2; } }
+    const it = await getByPath(`${ADMIN}/counts/${d.id}.json`); if (it) await deleteItem(it.id);
+    S.counts.delete(d.id); S.tags.delete(d.id); await updateBench(); toast('Count deleted'); location.hash = 'home';
+  })})));
+}
+
+/* ---------- vet list ---------- */
+function viewVets(app){
+  app.append(h('a', {class:'back', href:'#home', text:'‹ All counts'}), h('h1', {text:'Vet list and folders'}),
+    h('p', {class:'muted', text:'Each vet needs their own folder on the Stock Takes site, shared only with them. New counts are saved into it.'}));
+  const roster = rosterList();
+  const setFolder = async (name, folder) => { S.settings.roster = S.roster.map(r => r.name === name ? {name, folder} : r); await saveSettings(); render(true); };
+  app.append(h('ul', {class:'locs'}, roster.map(r => h('li', null,
+    h('div', {style:'display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:10px 14px'},
+      h('strong', {text:r.name, style:'min-width:90px'}),
+      h('select', {class:'t', style:'max-width:280px', 'aria-label':`Folder for ${r.name}`, onchange: e => busy(null, '', () => setFolder(r.name, e.target.value))},
+        h('option', {value:'', text:'Choose their folder', selected:!r.folder}), S.folders.map(f => h('option', {value:f.name, text:f.name, selected:f.name === r.folder}))),
+      !r.folder || S.folders.some(f => f.name === r.folder) ? null : h('span', {class:'small', style:'color:var(--danger)', text:'Folder not found'}),
+      h('button', {class:'linkish danger', type:'button', style:'margin-left:auto', text:'Remove', onclick: () => busy(null, '', async () => {
+        if (!(await ask(`Remove ${r.name}?`, 'They’ll drop off the list. Their past counts and results stay.', 'Remove', 'Keep'))) return;
+        S.settings.roster = S.roster.filter(x => x.name !== r.name); await saveSettings(); render(true);
+      })}))))));
+  const nm = h('input', {class:'t', placeholder:'Name', 'aria-label':'New vet name', autocomplete:'off'});
+  app.append(h('h2', {text:'Add a vet'}), h('p', {class:'small muted', text:'Make their folder on the Stock Takes site and share it with them first, then add them here and choose it.'}),
+    h('div', {style:'display:flex; gap:8px; max-width:420px'}, nm, h('button', {class:'btn', type:'button', text:'Add', onclick: () => busy(null, '', async () => {
+      const n = nm.value.trim(); if (!n) return;
+      if (S.roster.some(r => r.name.toLowerCase() === n.toLowerCase())){ toast(`${n} is already on the list`); return; }
+      const f = S.folders.find(x => x.name.toLowerCase().startsWith(n.toLowerCase() + ' ')) || S.folders.find(x => x.name.toLowerCase() === n.toLowerCase());
+      S.settings.roster = [...S.roster, {name:n, folder:f ? f.name : ''}]; await saveSettings(); toast(`${n} added`); render(true);
+    })})),
+    h('div', {class:'actions'}, h('button', {class:'btn quiet', type:'button', text:'Refresh folder list', onclick: e => busy(e.currentTarget, 'Refreshing…', async () => {
+      const root = await listChildren(`/drives/${D}/root/children?$top=200&$select=id,name,folder,webUrl`);
+      S.folders = root.filter(x => x.folder && x.name !== ADMIN).map(x => ({id:x.id, name:x.name, webUrl:x.webUrl})).sort((a, b) => a.name.localeCompare(b.name));
+      render(true);
+    })})));
+}
+
+/* ---------- install on the office PC ---------- */
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; const b = $('#installBtn'); if (b) b.hidden = false; });
+
+/* ---------- start ---------- */
+async function start(){
+  render();
+  if (!configured) return;
+  if (!window.msal || !window.ExcelJS){ S.err = 'The page didn’t load properly. Check your connection and reload.'; render(); return; }
+  try { await initAuth(); } catch (e){ S.err = 'Sign-in didn’t work. Reload and try again.'; render(); return; }
+  if (!account){ render(); return; }
+  const who = $('#who'); who.hidden = false; who.textContent = 'Sign out';
+  who.onclick = async () => { if (await ask('Sign out?', 'You’ll need to sign in again to use the stock count admin.', 'Sign out', 'Cancel')) pca.logoutRedirect({account}); };
+  const ib = $('#installBtn'); if (ib) ib.onclick = async () => { if (!installPrompt) return; installPrompt.prompt(); try { await installPrompt.userChoice; } catch {} installPrompt = null; ib.hidden = true; };
+  try { await loadAll(); }
+  catch (e){ console.error(e); S.err = e && e.status === 404 ? 'The Stock Takes site couldn’t be found. Check the site settings at the top of admin.html.' : errText(e); render(); return; }
+  S.ready = true; render();
+  if (!S.notAdmin){
+    try { const n = await checkReturned(); if (n){ toast(`${n} ${n === 1 ? 'count has' : 'counts have'} come back`); render(true); } } catch {}
+    setInterval(async () => {
+      if (document.visibilityState !== 'visible' || route().v === 'new') return;
+      try { const n = await checkReturned(); if (n){ toast(`${n} ${n === 1 ? 'count has' : 'counts have'} come back`); if (route().v === 'home') render(true); } } catch {}
+    }, 3 * 60 * 1000);
+  }
+}
+start();
+
+})();
+</script>
+<p style="text-align:center; font-size:12px; color:#56665D; margin:0 0 20px">Admin version <span id="ver"></span></p>
+<script>document.getElementById('ver').textContent = ADMIN_VERSION;</script>
+</body>
+</html>
