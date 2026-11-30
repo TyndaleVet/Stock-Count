@@ -6,6 +6,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Stock count">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#175239">
 <title>Stock count</title>
 <link rel="apple-touch-icon" href="icon.png">
@@ -27,7 +29,7 @@ const CONFIG = {
   sitePath: '/sites/StockTakes',              // the stock takes site address after the host
   officeContact: 'Abbi'                 // shown to vets, e.g. 'Sarah in the office'
 };
-const APP_VERSION = '1.7';
+const APP_VERSION = '1.8';
 </script>
 <style>
 :root{
@@ -136,6 +138,8 @@ dialog h3{margin:0 0 8px; font-size:20px}
 .flag ul{margin:6px 0 0; padding-left:20px; font-size:15px}
 .flag .why{font-size:14px; color:var(--muted); margin-top:4px}
 .hist{display:grid; gap:8px}
+.install{background:var(--surface); border:2px solid var(--field); border-radius:12px; padding:12px 14px; margin:0 0 16px; display:grid; gap:8px; text-align:left}
+.install b{font-size:17px}
 .addbatch{list-style:none; margin:-2px 0 4px}
 .addbatch .linkish{padding:10px 2px; font-size:16px}
 .addform{list-style:none; background:var(--surface); border:2px dashed var(--field); border-radius:12px; padding:12px; display:grid; gap:8px}
@@ -495,6 +499,30 @@ function saveDraft(o){ try { localStorage.setItem(draftKey(o.itemId), JSON.strin
 function readDraft(id){ try { return JSON.parse(localStorage.getItem(draftKey(id)) || 'null'); } catch { return null; } }
 function clearDraft(id){ try { localStorage.removeItem(draftKey(id)); } catch {} }
 
+/* ---------- install as an app ---------- */
+let installPrompt = null;
+const standalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; paintInstall(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; paintInstall(); toast('Installed. Open Stock count from your home screen.'); });
+function installBox(){ const d = h('div', {id:'install'}); setTimeout(paintInstall, 0); return d; }
+function paintInstall(){
+  const d = document.getElementById('install'); if (!d) return;
+  d.replaceChildren(); d.className = '';
+  if (standalone() || localStorage.getItem('sc:install-hide')) return;
+  const hide = h('button', {class:'linkish', type:'button', text:'Not now', onclick: () => { localStorage.setItem('sc:install-hide', '1'); paintInstall(); }});
+  if (installPrompt){
+    d.className = 'install';
+    d.append(h('b', {text:'Install Stock count on this phone'}), h('span', {class:'small muted', text:'It opens like a normal app, with the Tyndale icon.'}),
+      h('button', {class:'btn', type:'button', text:'Install app', onclick: async () => { installPrompt.prompt(); try { await installPrompt.userChoice; } catch {} installPrompt = null; paintInstall(); }}), hide);
+  } else if (isIOS()){
+    d.className = 'install';
+    d.append(h('b', {text:'Install Stock count on this iPhone'}),
+      h('span', {class:'small', text:'In Safari, tap the Share button (the square with an arrow), then “Add to Home Screen”, then Add.'}), hide);
+  }
+}
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+
 /* ---------- screens ---------- */
 const app = () => $('#app');
 function setScreen(...nodes){ app().replaceChildren(...nodes.flat()); window.scrollTo(0, 0); }
@@ -510,6 +538,7 @@ function screenSignIn(err){
     h('h1', {text:'Car stock count'}),
     h('p', {class:'muted', text:'Sign in with your work Microsoft account, the same one you use for Teams.'}),
     err ? h('p', {class:'note bad', text:err}) : null,
+    installBox(),
     h('button', {class:'btn wide', type:'button', text:'Sign in', onclick: () => pca.loginRedirect({scopes:SCOPES, prompt:'select_account'})})),
     h('p', {class:'ver', text:'Version ' + APP_VERSION}));
 }
@@ -519,7 +548,7 @@ async function screenHome(){
   let files;
   try { files = await listCounts(); }
   catch (e){ return screenError(e); }
-  const head = [h('h1', {text: firstName() ? `Hi ${firstName()}` : 'Your stock counts'})];
+  const head = [installBox(), h('h1', {text: firstName() ? `Hi ${firstName()}` : 'Your stock counts'})];
   if (!files.length){
     setScreen(head, h('div', {class:'empty', text:`No stock count waiting for you. ${CONFIG.officeContact.charAt(0).toUpperCase() + CONFIG.officeContact.slice(1)} will add one when it’s time.`}),
       h('div', {style:'margin-top:14px'}, h('button', {class:'btn quiet', type:'button', text:'Check again', onclick:screenHome})),
