@@ -12,18 +12,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.28.1/lib/msal-browser.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script src="config.js"></script>
 <script>
-/* ======================================================================
-   SETTINGS: use exactly the same five values as in index.html.
-   ====================================================================== */
-const CONFIG = {
-  tenantId: '5e432375-73fd-4654-bca3-6614c1442769',
-  clientId: '4b7c3587-e524-459d-be07-dee44c298463',
-  siteHost: 'tyndalevetscouk.sharepoint.com',   // e.g. contosovets.sharepoint.com
-  sitePath: '/sites/StockTakes',              // the stock takes site address after the host
-  officeContact: 'Abbi'                 // shown to vets, e.g. 'Sarah in the office'
-};
-const ADMIN_VERSION = '1.1';
+/* Settings live in config.js (uploaded once). */
+var CONFIG = window.CONFIG || {tenantId:'PASTE', clientId:'PASTE', siteHost:'yourpractice.sharepoint.com', sitePath:'', officeContact:'the office'};
+const ADMIN_VERSION = '1.3';
 </script>
 <style>
 :root{
@@ -999,7 +992,8 @@ async function downloadSheet(d){
 const SCOPES = ['User.Read', 'Files.ReadWrite.All', 'Sites.Read.All'];
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const ADMIN = '_Admin';
+const ADMIN = 'Stock Count Admin';
+const HIDE_FOLDERS = ['stock count admin', '_admin'];
 const DEFAULT_VETS = ['Freddie', 'Emily', 'Heather', 'Izzi', 'Harry', 'Kit', 'Laura', 'Molly', 'Jess', 'Will', 'Ines', 'Caitlin', 'Kirby', 'Bryony', 'Sam'];
 
 const S = { office:true, canWrite:true, ready:false, err:'', counts:new Map(), tags:new Map(), prices:null, priceInfo:null, bench:null,
@@ -1112,13 +1106,35 @@ async function putItemContent(id, body, type, eTag){
   return (await g(`/drives/${D}/items/${id}/content`, {method:'PUT', headers, body})).json();
 }
 async function deleteItem(id){ await g(`/drives/${D}/items/${id}`, {method:'DELETE'}); }
+async function childrenOf(parentId){
+  return listChildren(`/drives/${D}/${parentId === 'root' ? 'root' : 'items/' + parentId}/children?$top=200`);
+}
+async function folderIn(parentId, name){
+  const find = async () => (await childrenOf(parentId)).find(x => x.folder && x.name.toLowerCase() === name.toLowerCase());
+  let f = await find(); if (f) return f;
+  try {
+    return await (await g(`/drives/${D}/${parentId === 'root' ? 'root' : 'items/' + parentId}/children`, {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name, folder:{}, '@microsoft.graph.conflictBehavior':'fail'})})).json();
+  } catch (e){
+    if (e.status === 409){ f = await find(); if (f) return f; }
+    throw e;
+  }
+}
+async function getChild(parentId, name){
+  try { return await (await g(`/drives/${D}/items/${parentId}:/${encodeURIComponent(name)}`)).json(); }
+  catch (e){ if (e.status === 404) return null; throw e; }
+}
+async function putChild(parentId, name, body, type, eTag){
+  const headers = {'Content-Type':type}; if (eTag) headers['If-Match'] = eTag;
+  return (await g(`/drives/${D}/items/${parentId}:/${encodeURIComponent(name)}:/content`, {method:'PUT', headers, body})).json();
+}
 async function saveSettings(){
-  const it = await putContent(`${ADMIN}/settings.json`, JSON.stringify(S.settings), 'application/json', S.settingsTag);
+  const it = await putChild(S.adminId, 'settings.json', JSON.stringify(S.settings), 'application/json', S.settingsTag);
   S.settingsTag = it.eTag; applySettings();
 }
 async function saveCount(d){
   const doc = Object.assign({}, d); delete doc._dirtyAt;
-  const it = await putContent(`${ADMIN}/counts/${d.id}.json`, JSON.stringify(doc), 'application/json', S.tags.get(d.id) || null);
+  const it = await putChild(S.countsId, `${d.id}.json`, JSON.stringify(doc), 'application/json', S.tags.get(d.id) || null);
   S.tags.set(d.id, it.eTag); S.counts.set(d.id, d);
 }
 function applySettings(){
@@ -1132,13 +1148,13 @@ async function loadAll(){
   S.step = 'finding the Stock Takes site';
   await drive();
   S.step = 'opening the _Admin folder';
-  try { await ensureFolder(ADMIN); await ensureFolder(`${ADMIN}/counts`); }
+  try { S.adminId = (await folderIn('root', ADMIN)).id; S.countsId = (await folderIn(S.adminId, 'counts')).id; }
   catch (e){ if (e.status === 403 || e.status === 401){ S.notAdmin = true; return; } throw e; }
   S.step = 'listing the vet folders';
   const root = await listChildren(`/drives/${D}/root/children?$top=200&$select=id,name,folder,webUrl`);
-  S.folders = root.filter(x => x.folder && x.name !== ADMIN).map(x => ({id:x.id, name:x.name, webUrl:x.webUrl})).sort((a, b) => a.name.localeCompare(b.name));
+  S.folders = root.filter(x => x.folder && !HIDE_FOLDERS.includes(x.name.toLowerCase())).map(x => ({id:x.id, name:x.name, webUrl:x.webUrl})).sort((a, b) => a.name.localeCompare(b.name));
   S.step = 'reading the settings file';
-  const st = await getByPath(`${ADMIN}/settings.json`);
+  const st = await getChild(S.adminId, 'settings.json');
   if (st){ S.settings = await (await fetchContent(st)).json(); S.settingsTag = st.eTag; }
   else {
     S.settings = {roster:DEFAULT_VETS.map(n => ({name:n, folder:(S.folders.find(f => f.name.toLowerCase().startsWith(n.toLowerCase() + ' ')) || S.folders.find(f => f.name.toLowerCase() === n.toLowerCase()) || {}).name || ''})), vetmap:{}, prices:null, bench:null};
@@ -1147,7 +1163,7 @@ async function loadAll(){
   }
   applySettings();
   S.step = 'reading the saved counts';
-  const files = (await listChildren(`/drives/${D}/root:/${enc(ADMIN + '/counts')}:/children?$top=200`)).filter(x => x.file && /\.json$/i.test(x.name));
+  const files = (await childrenOf(S.countsId)).filter(x => x.file && /\.json$/i.test(x.name));
   S.counts = new Map(); S.tags = new Map();
   for (let i = 0; i < files.length; i += 6){
     await Promise.all(files.slice(i, i + 6).map(async f => {
@@ -1352,7 +1368,7 @@ window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); }
 function render(keepScroll){
   const app = $('#app'); const y = window.scrollY;
   app.replaceChildren();
-  if (!configured){ app.append(h('h1', {text:'Almost ready'}), h('p', {text:'Fill in the settings at the top of admin.html (the same five lines as index.html), then upload it again.'})); return; }
+  if (!configured){ app.append(h('h1', {text:'Almost ready'}), h('p', {text:'The settings file config.js is missing or not filled in. Upload config.js next to admin.html.'})); return; }
   if (S.err){ app.append(h('p', {class:'note warn', text:S.err}),
     S.errDetail ? h('p', {class:'small muted', style:'user-select:text', text:'Details for support: ' + S.errDetail}) : null,
     h('button', {class:'btn', type:'button', text:'Try again', onclick: () => location.reload()})); return; }
@@ -1477,7 +1493,9 @@ async function createCounts(){
     try {
       const buf = await workbookBuffer(d);
       const name = `${slug(g.loc || vn)}-stock-count-${stamp}-${id.slice(-4)}.xlsx`;
-      const it = await putContent(`${folder}/${name}`, new Blob([buf], {type:XLSX_TYPE}), XLSX_TYPE, null);
+      const fo = S.folders.find(f => f.name === folder);
+      if (!fo) throw Object.assign(new Error('nofolder'), {status:404});
+      const it = await putChild(fo.id, name, new Blob([buf], {type:XLSX_TYPE}), XLSX_TYPE, null);
       d.file = {id:it.id, name:it.name, folder, webUrl:it.webUrl, eTag:it.eTag, lastModified:it.lastModifiedDateTime};
       await saveCount(d);
       if (g.loc) S.settings.vetmap = Object.assign({}, S.settings.vetmap, {[g.loc]:vn});
@@ -1570,7 +1588,7 @@ function deleteButton(app, d){
   app.append(h('div', {class:'actions'}, h('button', {class:'btn danger', type:'button', text:'Delete this count', onclick: e => busy(e.currentTarget, 'Deleting…', async () => {
     if (!(await ask('Delete this count?', 'It will be removed for everyone, including the vet’s workbook and results. This can’t be undone.', 'Delete', 'Keep it'))) return;
     if (d.file && d.file.id){ try { await deleteItem(d.file.id); } catch (e2){ if (e2.status !== 404) throw e2; } }
-    const it = await getByPath(`${ADMIN}/counts/${d.id}.json`); if (it) await deleteItem(it.id);
+    const it = await getChild(S.countsId, `${d.id}.json`); if (it) await deleteItem(it.id);
     S.counts.delete(d.id); S.tags.delete(d.id); await updateBench(); toast('Count deleted'); location.hash = 'home';
   })})));
 }
@@ -1601,7 +1619,7 @@ function viewVets(app){
     })})),
     h('div', {class:'actions'}, h('button', {class:'btn quiet', type:'button', text:'Refresh folder list', onclick: e => busy(e.currentTarget, 'Refreshing…', async () => {
       const root = await listChildren(`/drives/${D}/root/children?$top=200&$select=id,name,folder,webUrl`);
-      S.folders = root.filter(x => x.folder && x.name !== ADMIN).map(x => ({id:x.id, name:x.name, webUrl:x.webUrl})).sort((a, b) => a.name.localeCompare(b.name));
+      S.folders = root.filter(x => x.folder && !HIDE_FOLDERS.includes(x.name.toLowerCase())).map(x => ({id:x.id, name:x.name, webUrl:x.webUrl})).sort((a, b) => a.name.localeCompare(b.name));
       render(true);
     })})));
 }
