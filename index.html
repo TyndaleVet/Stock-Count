@@ -21,7 +21,7 @@
 <script>
 /* Settings live in config.js (uploaded once). */
 var CONFIG = window.CONFIG || {tenantId:'PASTE', clientId:'PASTE', siteHost:'yourpractice.sharepoint.com', sitePath:'', officeContact:'the office'};
-const APP_VERSION = '1.9';
+const APP_VERSION = '2.0';
 </script>
 <style>
 :root{
@@ -74,7 +74,9 @@ input.t{width:100%; min-height:48px; padding:10px 12px; border-radius:10px; bord
 .seg button[aria-pressed="true"]{background:var(--field); color:var(--field-ink)}
 .rows{list-style:none; margin:0; padding:0; display:grid; gap:6px}
 .row{background:var(--surface); border:1px solid var(--line); border-left:6px solid var(--line); border-radius:10px; padding:12px; display:grid; gap:8px}
+.row{scroll-margin-top:calc(env(safe-area-inset-top,0px) + 64px)}
 .row[data-state="ok"]{border-left-color:var(--field)}
+.row.next{box-shadow:0 0 0 3px var(--focus)}
 .row[data-state="diff"]{border-left-color:var(--straw-edge)}
 .row .name{font-weight:700; font-size:18px; line-height:1.25}
 .row .lot{display:flex; flex-wrap:wrap; gap:2px 14px; font-size:16px}
@@ -765,7 +767,7 @@ function rowEl(it, i, editable){
     h('div', {class:'meta'}, h('span', null, 'VetIT ', h('strong', {text:fmt(it.e)}), u ? ' ' + u : ''), h('span', {class:'badge'})),
     h('div', {class:'ctl'},
       h('button', {class:'step', type:'button', 'data-act':'dec', 'aria-label':'One less', text:'−'}),
-      h('input', {class:'qty', inputmode:'decimal', 'aria-label':'In car: ' + it.n, placeholder:fmt(it.e)}),
+      h('input', {class:'qty', inputmode:'decimal', enterkeyhint:'next', 'aria-label':'In car: ' + it.n, placeholder:fmt(it.e)}),
       h('button', {class:'step', type:'button', 'data-act':'inc', 'aria-label':'One more', text:'+'}),
       u ? h('span', {class:'unit', text:u}) : null,
       h('button', {class:'match', type:'button', 'data-act':'ok', text:'Matches'})),
@@ -788,6 +790,17 @@ function paintProgress(){
   p.querySelector('.fill').style.width = (items.length ? checked / items.length * 100 : 0) + '%';
   p.querySelector('.lbl span').textContent = `${checked} of ${items.length} checked`;
   p.querySelector('.chg').textContent = changes ? (changes === 1 ? '1 change' : changes + ' changes') : '';
+}
+function advance(li){
+  let n = li.nextElementSibling;
+  while (n && !(n.classList.contains('row') && !n.classList.contains('added'))) n = n.nextElementSibling;
+  if (!n) return;
+  const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  setTimeout(() => {
+    n.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block:'start'});
+    document.querySelectorAll('.row.next').forEach(x => x.classList.remove('next'));
+    n.classList.add('next'); setTimeout(() => n.classList.remove('next'), 1200);
+  }, 150);
 }
 function wireRows(list, editable){
   if (!editable) return;
@@ -813,10 +826,17 @@ function wireRows(list, editable){
         onblur: () => { btn.textContent = it.t ? 'Note: ' + it.t : 'Add note'; btn.hidden = false; inp.remove(); }});
       btn.hidden = true; btn.after(inp); inp.focus(); return;
     }
-    if (act === 'ok') it.q = it.e;
+    if (act === 'ok'){ it.q = it.e; paintRow(li, it); markDirty(); paintProgress(); advance(li); return; }
     if (act === 'dec') it.q = Math.max(0, round((it.q ?? Math.max(0, it.e)) - stepOf(it)));
     if (act === 'inc') it.q = round((it.q ?? Math.max(0, it.e)) + stepOf(it));
     paintRow(li, it); markDirty(); paintProgress();
+  });
+  list.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.classList.contains('qty')){ e.preventDefault(); e.target.blur(); }
+  });
+  list.addEventListener('change', e => {
+    if (!e.target.classList.contains('qty') || e.target.value.trim() === '') return;
+    advance(e.target.closest('.row'));
   });
   list.addEventListener('input', e => {
     if (!e.target.classList.contains('qty')) return;
