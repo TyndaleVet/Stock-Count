@@ -23,7 +23,7 @@ const CONFIG = {
   sitePath: '/sites/StockTakes',              // the stock takes site address after the host
   officeContact: 'Abbi'                 // shown to vets, e.g. 'Sarah in the office'
 };
-const ADMIN_VERSION = '1.0';
+const ADMIN_VERSION = '1.1';
 </script>
 <style>
 :root{
@@ -1090,7 +1090,8 @@ async function ensureFolder(path){
   const it = await getByPath(path); if (it) return it;
   const parts = path.split('/'); const name = parts.pop(); const parent = parts.join('/');
   const url = parent ? `/drives/${D}/root:/${enc(parent)}:/children` : `/drives/${D}/root/children`;
-  return (await g(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name, folder:{}, '@microsoft.graph.conflictBehavior':'replace'})})).json();
+  try { return await (await g(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name, folder:{}, '@microsoft.graph.conflictBehavior':'fail'})})).json(); }
+  catch (e){ if (e.status === 409){ const again = await getByPath(path); if (again) return again; } throw e; }
 }
 async function listChildren(url){
   const out = []; let next = url;
@@ -1128,25 +1129,32 @@ function applySettings(){
   S.bench = st.bench || null;
 }
 async function loadAll(){
+  S.step = 'finding the Stock Takes site';
   await drive();
+  S.step = 'opening the _Admin folder';
   try { await ensureFolder(ADMIN); await ensureFolder(`${ADMIN}/counts`); }
   catch (e){ if (e.status === 403 || e.status === 401){ S.notAdmin = true; return; } throw e; }
+  S.step = 'listing the vet folders';
   const root = await listChildren(`/drives/${D}/root/children?$top=200&$select=id,name,folder,webUrl`);
   S.folders = root.filter(x => x.folder && x.name !== ADMIN).map(x => ({id:x.id, name:x.name, webUrl:x.webUrl})).sort((a, b) => a.name.localeCompare(b.name));
+  S.step = 'reading the settings file';
   const st = await getByPath(`${ADMIN}/settings.json`);
   if (st){ S.settings = await (await fetchContent(st)).json(); S.settingsTag = st.eTag; }
   else {
     S.settings = {roster:DEFAULT_VETS.map(n => ({name:n, folder:(S.folders.find(f => f.name.toLowerCase().startsWith(n.toLowerCase() + ' ')) || S.folders.find(f => f.name.toLowerCase() === n.toLowerCase()) || {}).name || ''})), vetmap:{}, prices:null, bench:null};
+    S.step = 'creating the settings file';
     await saveSettings();
   }
   applySettings();
-  const files = (await listChildren(`/drives/${D}/root:/${enc(ADMIN + '/counts')}:/children?$top=500`)).filter(x => x.file && /\.json$/i.test(x.name));
+  S.step = 'reading the saved counts';
+  const files = (await listChildren(`/drives/${D}/root:/${enc(ADMIN + '/counts')}:/children?$top=200`)).filter(x => x.file && /\.json$/i.test(x.name));
   S.counts = new Map(); S.tags = new Map();
   for (let i = 0; i < files.length; i += 6){
     await Promise.all(files.slice(i, i + 6).map(async f => {
       try { const d = await (await fetchContent(f)).json(); if (d && d.id){ S.counts.set(d.id, d); S.tags.set(d.id, f.eTag); } } catch {}
     }));
   }
+  S.step = '';
 }
 
 /* ---------- vet workbooks (read/write) ---------- */
@@ -1345,7 +1353,9 @@ function render(keepScroll){
   const app = $('#app'); const y = window.scrollY;
   app.replaceChildren();
   if (!configured){ app.append(h('h1', {text:'Almost ready'}), h('p', {text:'Fill in the settings at the top of admin.html (the same five lines as index.html), then upload it again.'})); return; }
-  if (S.err){ app.append(h('p', {class:'note warn', text:S.err}), h('button', {class:'btn', type:'button', text:'Try again', onclick: () => location.reload()})); return; }
+  if (S.err){ app.append(h('p', {class:'note warn', text:S.err}),
+    S.errDetail ? h('p', {class:'small muted', style:'user-select:text', text:'Details for support: ' + S.errDetail}) : null,
+    h('button', {class:'btn', type:'button', text:'Try again', onclick: () => location.reload()})); return; }
   if (!account){ return signInScreen(app); }
   if (!S.ready){ app.append(h('p', {class:'muted', text:'Loading stock counts from SharePoint…'})); return; }
   if (S.notAdmin){ app.append(h('h1', {text:'Office only'}), h('p', {text:'This page is for the office. Your account can’t open the admin area of the Stock Takes site. Vets use the Stock Count app instead.'})); return; }
@@ -1611,7 +1621,13 @@ async function start(){
   who.onclick = async () => { if (await ask('Sign out?', 'You’ll need to sign in again to use the stock count admin.', 'Sign out', 'Cancel')) pca.logoutRedirect({account}); };
   const ib = $('#installBtn'); if (ib) ib.onclick = async () => { if (!installPrompt) return; installPrompt.prompt(); try { await installPrompt.userChoice; } catch {} installPrompt = null; ib.hidden = true; };
   try { await loadAll(); }
-  catch (e){ console.error(e); S.err = e && e.status === 404 ? 'The Stock Takes site couldn’t be found. Check the site settings at the top of admin.html.' : errText(e); render(); return; }
+  catch (e){
+    console.error(e);
+    S.err = e && e.status === 404 && S.step === 'finding the Stock Takes site' ? 'The Stock Takes site couldn’t be found. Check the site settings at the top of admin.html.' : errText(e);
+    const ge = e && e.body && e.body.error;
+    S.errDetail = `Step: ${S.step || 'starting'}. ${e && e.status ? 'Code ' + e.status + '. ' : ''}${ge ? (ge.code || '') + (ge.message ? ': ' + ge.message : '') : (e && e.message ? e.message : String(e))}`;
+    render(); return;
+  }
   S.ready = true; render();
   if (!S.notAdmin){
     try { const n = await checkReturned(); if (n){ toast(`${n} ${n === 1 ? 'count has' : 'counts have'} come back`); render(true); } } catch {}
