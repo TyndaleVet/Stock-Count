@@ -16,7 +16,7 @@
 <script>
 /* Settings live in config.js (uploaded once). */
 var CONFIG = window.CONFIG || {tenantId:'PASTE', clientId:'PASTE', siteHost:'yourpractice.sharepoint.com', sitePath:'', officeContact:'the office'};
-const ADMIN_VERSION = '1.5';
+const ADMIN_VERSION = '1.6';
 </script>
 <style>
 :root{
@@ -433,12 +433,14 @@ function guessColumns(){
 function buildGroups(){
   const {n, e, l} = NEW.cols;
   if (n < 0 || e < 0 || !NEW.rows) return [];
-  const map = new Map();
+  const map = new Map(); NEW.skipped = 0;
   for (const r of NEW.rows.slice(NEW.header + 1)){
     const name = cleanName(r[n]); if (!name) continue;
     const exp = num(r[e]); if (exp == null) continue;
     if (NEW.skipZero && exp === 0) continue;
     const loc = l >= 0 ? String(r[l] ?? '').trim() : '';
+    const code = NEW.cols.c >= 0 ? String(r[NEW.cols.c] ?? '').trim().toUpperCase() : '';
+    if (code && excludedCodes().has(code)){ NEW.skipped = (NEW.skipped || 0) + 1; continue; }
     if (!map.has(loc)) map.set(loc, {loc, items:[], rows:[]});
     const g = map.get(loc);
     const col = k => NEW.cols[k] >= 0 ? String(r[NEW.cols[k]] ?? '').trim() : '';
@@ -994,6 +996,7 @@ const GRAPH = 'https://graph.microsoft.com/v1.0';
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const ADMIN = 'Stock Count Admin';
 const HIDE_FOLDERS = ['stock count admin', '_admin'];
+const DEFAULT_EXCLUDE = [{"c": "DISPENSE", "n": "Dispensing bottle - 50ml (Sterile)"}, {"c": "SWAB**", "n": "Naso Pharyngeal Swab"}, {"c": "SAMPLE-POT", "n": "Sample Pot"}, {"c": "VACUETTE-HOLDER-PLASTIC-PK100", "n": "VACUETTE HOLDER PLASTIC       PK100"}, {"c": "FIELD KIT", "n": "VET FIELD KIT (UN650)TUBE & VAC PK50"}, {"c": "BANDAGE-COFLEX-10CM", "n": "Bandage - Coflex 10cm"}, {"c": "BANDAGE-NEPHLEX", "n": "Bandage - Nephlex (conforming bandage)"}, {"c": "BANDAGE-SOFBAN-OB-10CM", "n": "Bandage - SOFBAN Ortho Band 10cm"}, {"c": "BANDAGE-SOFBAN-OB-5CM", "n": "Bandage - SOFBAN Ortho Band 5cm"}, {"c": "BANDAGE-SOFBAN-OB-7CM", "n": "Bandage - SOFBAN Ortho Band 7.5cm x 2.7m"}, {"c": "COTTON-WOOL-500G-ROLL", "n": "COTTON WOOL         500G ROLL"}, {"c": "INTRASITE-GEL-15G-PK10", "n": "INTRASITE GEL 15G             PK10"}, {"c": "LEUKOPOR-PACK-6X2POINT5CM-EA", "n": "LEUKOPOR PACK (6X2.5CM) - EA"}, {"c": "MELOLIN-10X10CM-PK100", "n": "MELOLIN 10X10CM - PK100"}, {"c": "TAIL-TAPE", "n": "TAIL TAPE"}, {"c": "TENSOPLAST-4POINT5M-2POINT5CM", "n": "TENSOPLAST 4.5M               2.5CM"}, {"c": "TENSOPLAST-5CM-X-4POINT5M", "n": "TENSOPLAST 5cm x 4.5m"}, {"c": "TENSOPLAST-7POINT5CM-X-4POINT5M", "n": "TENSOPLAST 7.5cm X 4.5m"}, {"c": "GLOVES-NITRILE", "n": "GLOVES - NITRILE"}, {"c": "GLOVES-ARM-LENGTH-GREEN-AI", "n": "Gloves, arm length, green AI"}, {"c": "GLOVES-ARM-LENGTH-YELLOW-NECK", "n": "Gloves, arm length, yellow with neck strap"}, {"c": "LUBE-EAZE", "n": "LUBE-eaze"}, {"c": "LUBREL-500ML", "n": "LUBREL     500ML (Pull Spout/ Flip top)"}, {"c": "VACUETTENDLMSAMPLEPK100", "n": "20GX1'' VACUETTE NDL M/SAMPLE - PK100"}, {"c": "ANICATH", "n": "Anicath IV Wing Set 21G"}, {"c": "CATHETER", "n": "JELCO CATHETER 2.25''          16G"}, {"c": "LUER-NEEDLE-ALL-SIZES-PK12", "n": "LUER NEEDLE  all sizes         PK12"}, {"c": "NEEDLE**", "n": "NEEDLE SPINAL or POST MORTEM/SURGICAL NEEDLE"}, {"c": "NEEDLE-LARGE-14G-ONE-POINT-FIVE-INCH", "n": "Needle, large (14g, 16 g)"}, {"c": "NEEDLE-SMALL-21G-BOX-OF-100", "n": "Needle, small (21g, 18g)"}, {"c": "SYRINGE-50-MLS-DOSING-CATHETER-TIP", "n": "Syringe, 50 mls Dosing, Catheter Tip"}, {"c": "SYRINGE-LARGE-20ML", "n": "Syringe, large (20ml, 30ml, 50ml)"}, {"c": "SYRINGE-SMALL-1ML", "n": "Syringe, small (1ml, 3ml, 5ml, 10ml)"}, {"c": "UTERINE-CATHETER-KRUUSE-INSEMINATION-CATHETER", "n": "Uterine Catheter (KRUUSE Insemination Catheter)"}, {"c": "VACUTAINER-PLAIN-RED", "n": "VACUTAINER/ NEEDLE"}, {"c": "BOVIVET-TEAT-DILATORS-EA", "n": "BOVIVET TEAT DILATORS"}, {"c": "BUTTON-TAG-COLOURED", "n": "Button Tag - COLOURED"}, {"c": "CALF-TEAT-PULL-OVER-EA", "n": "CALF TEAT PULL OVER           EA"}, {"c": "TAG**", "n": "Ear Tag - Coloured"}, {"c": "LAMB-TEAT-PULLOVER-EA", "n": "LAMB TEAT PULLOVER            EA"}, {"c": "MARKER-CRAYON", "n": "MARKER CRAYON"}, {"c": "MOO-GLUE-MIXING-TIPS", "n": "MOO GLUE MIXING TIPS"}, {"c": "TOGGLE**", "n": "TOGGLE BUTTON"}, {"c": "VICRYL**", "n": "VICRYL SUTURE MATERIAL"}, {"c": "WOODEN-FOOT-BLOCK", "n": "WOODEN FOOT BLOCK"}, {"c": "BOX-SYRINGE-10ML", "n": "Box Syringe 10ml"}, {"c": "BOX-SYRINGE-20ML", "n": "Box Syringe 20ml"}, {"c": "BOX-SYRINGE-30ML", "n": "Box Syringe 30ml"}, {"c": "SYRINGE**", "n": "Box Syringe 3ml"}, {"c": "BOX-SYRINGE-50ML", "n": "Box Syringe 50ml"}, {"c": "BOX-SYRINGE-5ML", "n": "Box Syringe 5ml"}, {"c": "CASTRATION-RUBBER-RINGS-100", "n": "Castration Rubber Rings 100's"}, {"c": "CASTRATION-RUBBER-RINGS-500", "n": "Castration Rubber Rings 500's"}, {"c": "IODINE-10-500ML", "n": "IODINE STRONG 10%             500ML"}, {"c": "LUBREL-2POINT5L", "n": "Lubrel 2.5L"}, {"c": "STERILE", "n": "STERILE WATER FOR INJ 100ML (DVP) Minimum sale quantity 1 bottle"}, {"c": "SURGICAL-SPIRIT-1L", "n": "SURGICAL SPIRIT               1L"}];
 const DEFAULT_VETS = ['Freddie', 'Emily', 'Heather', 'Izzi', 'Harry', 'Kit', 'Laura', 'Molly', 'Jess', 'Will', 'Ines', 'Caitlin', 'Kirby', 'Bryony', 'Sam'];
 
 const S = { office:true, canWrite:true, ready:false, err:'', counts:new Map(), tags:new Map(), prices:null, priceInfo:null, bench:null,
@@ -1139,6 +1142,7 @@ async function saveCount(d){
 }
 function applySettings(){
   const st = S.settings;
+  if (!Array.isArray(st.exclude)) st.exclude = DEFAULT_EXCLUDE.slice();
   S.roster = st.roster || [];
   S.prices = st.prices && Array.isArray(st.prices.keys) ? new Map(st.prices.keys.map((k, i) => [k, st.prices.vals[i]])) : null;
   S.priceInfo = st.prices ? {source:st.prices.source, updatedAt:st.prices.updatedAt, products:st.prices.products} : null;
@@ -1157,7 +1161,7 @@ async function loadAll(){
   const st = await getChild(S.adminId, 'settings.json');
   if (st){ S.settings = await (await fetchContent(st)).json(); S.settingsTag = st.eTag; }
   else {
-    S.settings = {roster:DEFAULT_VETS.map(n => ({name:n, folder:(S.folders.find(f => f.name.toLowerCase().startsWith(n.toLowerCase() + ' ')) || S.folders.find(f => f.name.toLowerCase() === n.toLowerCase()) || {}).name || ''})), vetmap:{}, prices:null, bench:null};
+    S.settings = {roster:DEFAULT_VETS.map(n => ({name:n, folder:(S.folders.find(f => f.name.toLowerCase().startsWith(n.toLowerCase() + ' ')) || S.folders.find(f => f.name.toLowerCase() === n.toLowerCase()) || {}).name || ''})), vetmap:{}, prices:null, bench:null, exclude:DEFAULT_EXCLUDE};
     S.step = 'creating the settings file';
     await saveSettings();
   }
@@ -1360,6 +1364,7 @@ function route(){
   if (r.startsWith('review-')) return {v:'review', id:r.slice(7)};
   if (r === 'new') return {v:'new'};
   if (r === 'vets') return {v:'vets'};
+  if (r === 'exclude') return {v:'exclude'};
   if (r === 'report') return {v:'report'};
   if (r.startsWith('vet-')) return {v:'results', vid:r.slice(4)};
   return {v:'home'};
@@ -1381,6 +1386,7 @@ function render(keepScroll){
   else if (r.v === 'review') viewReview(app, r.id);
   else if (r.v === 'report') viewReport(app);
   else if (r.v === 'vets') viewVets(app);
+  else if (r.v === 'exclude') viewExclude(app);
   else if (r.v === 'results') viewResults(app, r.vid);
   else viewHome(app);
   if (keepScroll) window.scrollTo(0, y);
@@ -1429,7 +1435,7 @@ function viewHome(app){
     const f = finished(n).length;
     return h('li', null, h('a', {class:'card', href:'#vet-' + slug(n)}, h('span', {class:'vet', text:n}), h('span', {class:'go', text:'Results'}),
       h('span', {class:'sub', text: f ? `${f} finished ${f === 1 ? 'count' : 'counts'}` : 'No finished counts yet'})));
-  })), h('div', {class:'actions'}, h('a', {class:'btn quiet', href:'#vets', text:'Vet list and folders'}),
+  })), h('div', {class:'actions'}, h('a', {class:'btn quiet', href:'#vets', text:'Vet list and folders'}), h('a', {class:'btn quiet', href:'#exclude', text:'Products not counted'}),
     fileButton('Upload a completed workbook', '.xlsx', true, uploadWorkbooks)),
   h('p', {class:'small muted', text:'Upload is only needed if a vet filled in their workbook somewhere other than their folder.'}));
 }
@@ -1450,6 +1456,25 @@ async function onFile(file){
   }
   render();
 }
+function excludedCodes(){ return new Set(((S.settings && S.settings.exclude) || DEFAULT_EXCLUDE).map(x => String(x.c).trim().toUpperCase())); }
+function viewExclude(app){
+  const list = (S.settings.exclude || []).slice().sort((a, b) => a.n.localeCompare(b.n));
+  app.append(h('a', {class:'back', href:'#home', text:'‹ All counts'}), h('h1', {text:'Products not counted'}),
+    h('p', {class:'muted', text:`These ${list.length} disposables are left out of every car’s count when the VetIT export is uploaded. Vets still bill them as normal.`}));
+  app.append(h('ul', {class:'locs'}, list.map(x => h('li', null, h('div', {style:'display:flex; gap:12px; align-items:center; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:8px 14px'},
+    h('span', null, h('strong', {text:x.n}), ' ', h('span', {class:'small muted', text:x.c})),
+    h('button', {class:'linkish', type:'button', style:'margin-left:auto', text:'Count it again', onclick: () => busy(null, '', async () => {
+      S.settings.exclude = S.settings.exclude.filter(y => y.c !== x.c); await saveSettings(); toast(`${x.n} will be counted again`); render(true);
+    })}))))));
+  const code = h('input', {class:'t', placeholder:'Product code from VetIT', 'aria-label':'Product code', autocomplete:'off'});
+  const name = h('input', {class:'t', placeholder:'Product name', 'aria-label':'Product name', autocomplete:'off'});
+  app.append(h('h2', {text:'Stop counting another product'}), h('div', {style:'display:grid; grid-template-columns:1fr 1fr auto; gap:8px; max-width:720px'}, code, name,
+    h('button', {class:'btn', type:'button', text:'Add', onclick: () => busy(null, '', async () => {
+      const c = code.value.trim(); if (!c){ toast('Add the product code.'); return; }
+      if (excludedCodes().has(c.toUpperCase())){ toast('That product is already left out.'); return; }
+      S.settings.exclude = [...S.settings.exclude, {c, n:name.value.trim() || c}]; await saveSettings(); toast('Added'); render(true);
+    })})));
+}
 function folderFor(name){ const r = S.roster.find(x => x.name === name); return r && r.folder ? r.folder : ''; }
 function viewNew(app){
   app.append(h('a', {class:'back', href:'#home', text:'‹ All counts'}), h('h1', {text:'Start counts'}),
@@ -1460,6 +1485,7 @@ function viewNew(app){
   if (!NEW.rows) return;
   app.append(h('label', {class:'check'}, h('input', {type:'checkbox', checked:NEW.skipZero, onchange: e => { NEW.skipZero = e.target.checked; render(true); }}), 'Leave out lines with zero stock'));
   const groups = buildGroups();
+  if (NEW.skipped) app.append(h('p', {class:'small muted'}, `${NEW.skipped} disposable ${NEW.skipped === 1 ? 'line' : 'lines'} left out (needles, syringes, gloves and so on). `, h('a', {href:'#exclude', text:'See the list'})));
   app.append(h('h2', {text: groups.length > 1 ? `${groups.length} locations in this file` : 'One location in this file'}),
     h('p', {class:'muted', text:'Untick any you don’t want, such as the office. Choose the vet for each car; it’s remembered for next time.'}));
   const roster = rosterList();
